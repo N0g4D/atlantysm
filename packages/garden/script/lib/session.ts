@@ -1,6 +1,7 @@
 import type { ZamaSDK } from "@zama-fhe/sdk";
 import {
   BaseError,
+  BlockNotFoundError,
   ContractFunctionRevertedError,
   createTestClient,
   createWalletClient,
@@ -11,6 +12,7 @@ import {
   parseEther,
   parseEventLogs,
   TransactionNotFoundError,
+  WaitForTransactionReceiptTimeoutError,
   type Abi,
   type Address,
   type Hex,
@@ -31,6 +33,14 @@ const GAS_HEADROOM = 130n;
 const GAS_PER_CALL = 3_000_000n;
 /** What sending ETH to an account that is not a contract costs. */
 const TRANSFER_GAS = 21_000n;
+/** How long a transaction is waited for before the round stops, to be run again. */
+const MINED_WITHIN = 15 * 60_000;
+/**
+ * How long reads stay pinned to the block of the round's latest transaction. Long enough for every node behind a
+ * public endpoint to have that block, and far shorter than the 128 blocks, about 25 minutes, whose state an ordinary
+ * node keeps.
+ */
+const PINNED_FOR = 60_000;
 
 /** One of the round's two accounts, with Zama's SDK signing as it. */
 export interface Player {
@@ -53,6 +63,11 @@ interface Call {
   value: bigint;
 }
 
+interface Fees {
+  maxFeePerGas: bigint;
+  maxPriorityFeePerGas: bigint;
+}
+
 export function check(condition: boolean, what: string): asserts condition {
   if (!condition) throw new Error(`Check failed: ${what}`);
 }
@@ -73,11 +88,11 @@ export abstract class Session {
   protected readonly alice: Player;
   protected readonly bob: Player;
   /**
-   * The block of the round's latest transaction. Garden is read there, not at whatever a node calls its latest block:
-   * a public endpoint spreads its calls over several nodes, and one that is a block behind would answer with the
-   * state from before the transaction.
+   * The block of the latest transaction this run has seen mined, and when. For a while Garden is read there, not at
+   * whatever a node calls its latest block: a public endpoint spreads its calls over several nodes, and one that is a
+   * block behind would answer with the state from before the transaction.
    */
-  private head: bigint | undefined;
+  private head: { block: bigint; at: number } | undefined;
 
   constructor(
     protected readonly connection: Connection,
@@ -86,13 +101,11 @@ export abstract class Session {
     private readonly statePath: string,
     /** Where what the two accounts still hold goes at the end. */
     private readonly refundTo: Address,
+    /** Called after each step, with its key. A test moves the chain here, as time would on Sepolia. */
+    private readonly afterStep?: (key: string) => Promise<void>,
   ) {
     this.alice = this.player("Alice", state.keys.alice);
     this.bob = this.player("Bob", state.keys.bob);
-    for (const step of Object.values(state.steps)) {
-      const block = step.sent?.block;
-      if (block !== undefined && (this.head === undefined || block > this.head)) this.head = block;
-    }
   }
 
   /** Releases what the SDKs hold. */
@@ -128,6 +141,7 @@ export abstract class Session {
     delete step.kept;
     step.done = true;
     this.save();
+    await this.afterStep?.(key);
   }
 
   /** Keeps for the step what it must not work out twice if it is interrupted (see `Step.kept`). */
@@ -153,8 +167,9 @@ export abstract class Session {
   // -- Sending -------------------------------------------------------------------------------------------------
 
   /**
-   * Sends the step's transaction and waits for it. A round that stops at any point here neither sends it twice nor
-   * loses track of it when it starts again.
+   * Sends the step's transaction and waits for it. The transaction is signed and saved before the node hears of it,
+   * and a round that is taken up again sends those same bytes: wherever it stopped, it neither sends a second
+   * transaction nor loses track of the first.
    */
   protected async send(
     step: Step,
@@ -164,21 +179,16 @@ export abstract class Session {
     value = 0n,
   ): Promise<TransactionReceipt> {
     const client = this.connection.publicClient;
-    if (step.sent && !(await this.known(step.sent.hash))) {
-      console.log(`  ${step.sent.hash} never reached the chain: sending it again`);
-      delete step.sent;
-    }
     if (!step.sent) {
       const call: Call = { account: player.account, address: this.garden, abi: this.abi, functionName, args, value };
-      // The fees are asked once and sent with the transaction, so that what the sender is given is what the
+      // The fees are asked once and signed into the transaction, so that what the sender is given is what the
       // transaction can cost, to the wei.
-      const fees = await client.estimateFeesPerGas();
+      const fees = await this.fees();
       // A node estimates nothing for an account that cannot pay, so the sender is funded before and after.
       await this.ensureFunded(player, value + GAS_PER_CALL * fees.maxFeePerGas);
       // A call that would revert stops here, with Garden's own error.
       const gas = ((await this.estimate(call)) * GAS_HEADROOM) / 100n;
       await this.ensureFunded(player, value + gas * fees.maxFeePerGas);
-      // Signed here and its hash saved before the node hears of it: whenever the round stops, it knows what it sent.
       const request = await player.wallet.prepareTransactionRequest({
         account: player.account,
         chain: this.connection.chain,
@@ -188,27 +198,50 @@ export abstract class Session {
         gas,
         ...fees,
       });
-      const signed = await player.wallet.signTransaction(request as never);
+      const raw = await player.wallet.signTransaction(request as never);
       step.by = player.name;
-      step.sent = { hash: keccak256(signed), from: player.account.address };
+      step.sent = { hash: keccak256(raw), from: player.account.address, raw };
       this.save();
-      await client.sendRawTransaction({ serializedTransaction: signed });
     }
-    const receipt = await client.waitForTransactionReceipt({ hash: step.sent.hash, timeout: 15 * 60_000 });
+    if (step.sent.raw && !(await this.known(step.sent.hash))) await this.broadcast(step.sent.raw);
+
+    let receipt: TransactionReceipt;
+    try {
+      receipt = await client.waitForTransactionReceipt({ hash: step.sent.hash, timeout: MINED_WITHIN });
+    } catch (error) {
+      if (!(error instanceof WaitForTransactionReceiptTimeoutError)) throw error;
+      throw new Error(
+        `${functionName} (${step.sent.hash}) was not mined within ${MINED_WITHIN / 60_000} minutes. ` +
+          "Run the round again to go on waiting for it.",
+        { cause: error },
+      );
+    }
     if (receipt.status !== "success") {
       const hash = step.sent.hash;
       delete step.sent;
       this.save();
       throw new Error(`${functionName} reverted on chain in ${hash}.`);
     }
+    delete step.sent.raw;
     step.sent.block = receipt.blockNumber;
     step.sent.gasUsed = receipt.gasUsed;
-    if (this.head === undefined || receipt.blockNumber > this.head) this.head = receipt.blockNumber;
+    this.mined(receipt);
     this.save();
     console.log(
       `  ${functionName} by ${player.name}: ${step.sent.hash} (block ${receipt.blockNumber}, ${receipt.gasUsed} gas)`,
     );
     return receipt;
+  }
+
+  /** Hands a signed transaction to the node. One that has it already says so in its own words, which is no failure. */
+  private async broadcast(raw: Hex): Promise<void> {
+    try {
+      await this.connection.publicClient.sendRawTransaction({ serializedTransaction: raw });
+    } catch (error) {
+      const has =
+        error instanceof Error && /already known|already imported|already exists|nonce too low/i.test(error.message);
+      if (!has) throw error;
+    }
   }
 
   /**
@@ -238,9 +271,21 @@ export abstract class Session {
     }
   }
 
+  /**
+   * What a transaction offers for gas: the tip the node suggests, over twice the base fee, so that it is still mined
+   * if the base fee rises for several blocks before a validator takes it. What it pays is the base fee of its block
+   * and the tip, whatever it offered.
+   */
+  private async fees(): Promise<Fees> {
+    const client = this.connection.publicClient;
+    const [block, suggested] = await Promise.all([client.getBlock(), client.estimateFeesPerGas()]);
+    const tip = suggested.maxPriorityFeePerGas;
+    return { maxFeePerGas: 2n * (block.baseFeePerGas ?? 0n) + tip, maxPriorityFeePerGas: tip };
+  }
+
   /** What `gas` can cost at most at today's fees. */
   protected async gasMoney(gas: bigint): Promise<bigint> {
-    return gas * (await this.connection.publicClient.estimateFeesPerGas()).maxFeePerGas;
+    return gas * (await this.fees()).maxFeePerGas;
   }
 
   /**
@@ -254,7 +299,7 @@ export abstract class Session {
     if (balance >= needed) return;
 
     if (player === this.bob) {
-      const fees = await client.estimateFeesPerGas();
+      const fees = await this.fees();
       // With gas for another call, so that Bob is not paid before each one.
       const value = needed - balance + GAS_PER_CALL * fees.maxFeePerGas;
       await this.ensureFunded(this.alice, value + TRANSFER_GAS * fees.maxFeePerGas);
@@ -266,7 +311,7 @@ export abstract class Session {
         gas: TRANSFER_GAS,
         ...fees,
       });
-      await client.waitForTransactionReceipt({ hash });
+      this.mined(await client.waitForTransactionReceipt({ hash, timeout: MINED_WITHIN }));
       return;
     }
 
@@ -300,11 +345,14 @@ export abstract class Session {
   protected async refund(): Promise<void> {
     const client = this.connection.publicClient;
     for (const player of [this.bob, this.alice]) {
-      const balance = await client.getBalance({ address: player.account.address });
-      const fees = await client.estimateFeesPerGas();
+      const account = player.account;
+      // Read where the round's last transaction was mined, like Garden: a node that has not seen a charge come back
+      // would send less than the account holds.
+      const balance = await this.seen(() => client.getBalance({ address: account.address, blockNumber: this.pin() }));
+      const fees = await this.fees();
       let gas: bigint;
       try {
-        gas = await client.estimateGas({ account: player.account, to: this.refundTo, value: 1n });
+        gas = await client.estimateGas({ account, to: this.refundTo, value: 1n, blockNumber: this.pin() });
       } catch {
         // An account left with less than the transfer costs has nothing to send back.
         continue;
@@ -313,14 +361,14 @@ export abstract class Session {
       const value = balance - gas * fees.maxFeePerGas;
       if (value <= 0n) continue;
       const hash = await player.wallet.sendTransaction({
-        account: player.account,
+        account,
         chain: this.connection.chain,
         to: this.refundTo,
         value,
         gas,
         ...fees,
       });
-      await client.waitForTransactionReceipt({ hash });
+      this.mined(await client.waitForTransactionReceipt({ hash, timeout: MINED_WITHIN }));
       console.log(`${player.name} sent ${formatEther(value)} ETH back to ${this.refundTo}`);
     }
   }
@@ -335,19 +383,19 @@ export abstract class Session {
           abi: this.abi,
           functionName,
           args,
-          blockNumber: this.head,
+          blockNumber: this.pin(),
         }) as Promise<T>,
     );
   }
 
   /** Whether the ACL lets `account` use `handle`, and decrypt it if it is a user. */
   protected allowed(handle: Hex, account: Address): Promise<boolean> {
-    return this.seen(() => isAllowed(this.connection, handle, account, this.head));
+    return this.seen(() => isAllowed(this.connection, handle, account, this.pin()));
   }
 
   /** Whether the ACL lets anyone decrypt `handle`. */
   protected isPublic(handle: Hex): Promise<boolean> {
-    return this.seen(() => isPubliclyDecryptable(this.connection, handle, this.head));
+    return this.seen(() => isPubliclyDecryptable(this.connection, handle, this.pin()));
   }
 
   /** What `account` holds at the end of `blockNumber`. */
@@ -356,8 +404,8 @@ export abstract class Session {
   }
 
   protected async blockTime(receipt: TransactionReceipt): Promise<bigint> {
-    return (await this.seen(() => this.connection.publicClient.getBlock({ blockNumber: receipt.blockNumber })))
-      .timestamp;
+    const block = await this.seen(() => this.connection.publicClient.getBlock({ blockNumber: receipt.blockNumber }));
+    return block.timestamp;
   }
 
   /** The one event of this name that Garden emitted in the transaction. */
@@ -384,7 +432,7 @@ export abstract class Session {
           abi: this.abi,
           functionName,
           args,
-          blockNumber: this.head,
+          blockNumber: this.pin(),
         }),
       );
     } catch (error) {
@@ -393,6 +441,21 @@ export abstract class Session {
       throw error;
     }
     throw new Error(`Check failed: Garden would have let ${player.name} call ${functionName}.`);
+  }
+
+  private mined(receipt: TransactionReceipt): void {
+    if (!this.head || receipt.blockNumber >= this.head.block) {
+      this.head = { block: receipt.blockNumber, at: Date.now() };
+    }
+  }
+
+  /**
+   * The block to read at: the one of the latest transaction this run has seen mined, while that is news. Later, and
+   * in a round taken up again, the node's latest block: by then every node has caught up, and an ordinary one keeps
+   * the state of its last 128 blocks only, so a block the round waited half an hour past could no longer be read.
+   */
+  private pin(): bigint | undefined {
+    return this.head && Date.now() - this.head.at < PINNED_FOR ? this.head.block : undefined;
   }
 
   /**
@@ -407,7 +470,8 @@ export abstract class Session {
         const unseen =
           revertOf(error) === undefined &&
           error instanceof Error &&
-          /block not found|header not found|unknown block|block [^.]*not available/i.test(error.message);
+          (error instanceof BlockNotFoundError ||
+            /block not found|header not found|unknown block|block [^.]*not available/i.test(error.message));
         if (!unseen || attempt >= 6) throw error;
         await sleep(3_000);
       }
@@ -423,8 +487,9 @@ export abstract class Session {
 
   /** RULES.md §3, invariant 1, and SEASON0.md §2.1: Garden holds exactly the charge of every live crystal. */
   private async assertChargesHeld(): Promise<void> {
+    const block = this.pin();
     const held = await this.seen(() =>
-      this.connection.publicClient.getBalance({ address: this.garden, blockNumber: this.head }),
+      this.connection.publicClient.getBalance({ address: this.garden, blockNumber: block }),
     );
     const supply = await this.read<bigint>("totalSupply");
     check(

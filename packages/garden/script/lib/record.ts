@@ -4,7 +4,7 @@ import { formatEther, getAddress, type Address, type Hex } from "viem";
 import { formatDuration, PACKAGE_ROOT, type Connection } from "./chain.ts";
 import { gardenAbi, latestDeployment, readParams, type Deployment, type Params } from "./garden.ts";
 import { TEST_STACK_VERSIONS, type HostName } from "./hosts.ts";
-import type { RoundState } from "./state.ts";
+import type { RoundState, Step } from "./state.ts";
 
 /**
  * Writes `docs/season0-deployment.md` (TASKS.md, T09): the Season 0 Garden, the Garden of the round, and what the
@@ -74,7 +74,7 @@ async function round(connection: Connection, state: RoundState, params: Params):
     "their owners decrypted is written out below.",
     "",
     complete
-      ? `Played from ${date(state.startedAt)} to ${date(state.finishedAt)}: every check passed.`
+      ? `Played from ${date(state.startedAt)} to ${date(state.finishedAt)}: every check passed${warned(steps)}.`
       : `**Not complete.** Started ${date(state.startedAt)}; run \`pnpm --filter garden round\` again to go on.`,
     "",
     "### Its Garden",
@@ -170,6 +170,12 @@ function parameters(params: Params): string[] {
     `| Prize split | ${params.shares.join("% / ")}% |`,
     `| Season 1 began | ${date(params.genesis)} |`,
   ];
+}
+
+/** What to add to "every check passed" when a step noted that the round did not show all it set out to. */
+function warned(steps: Step[]): string {
+  const count = steps.flatMap((step) => step.notes).filter((note) => note.startsWith("WARNING")).length;
+  return count === 0 ? "" : `, with ${count === 1 ? "a warning" : `${count} warnings`} below`;
 }
 
 /** An address as it is usually written, with its checksum: Foundry's logs have it in lower case. */

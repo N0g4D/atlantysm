@@ -414,7 +414,7 @@ grants survive; `setUp` runs as a transaction of its own, like an earlier transa
 builds more than one transaction may hold, so it lifts the caps. The meter still runs, and every test compares its one
 call with half of each cap, which is stricter than the cap itself. Each test also pins its row of the table, so a
 change that costs more or less fails until the table follows. The numbers are the test stack's. Sepolia's own HCULimit
-counts the same for every call (§6).
+counts the same per transaction, for the deployment and for every call the fork test makes (§6).
 
 | Function | HCU per transaction | Depth |
 |---|---|---|
@@ -578,13 +578,15 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
 - **The deployment** (`Deploy.t.sol`). The script deploys Season 0 with the parameters of `RULES.md` §12, checked row by
   row, and with stake bounds that keep §7's tenth of a day's MANA and a day's, which the constructor does not enforce.
   The round's Garden differs from it only in time. The script refuses mainnet.
-- **Sepolia's host contracts** (`fork/Sepolia.t.sol`, skipped unless `SEPOLIA_RPC_URL` is set). In a fork, every call
-  that changes Garden runs against the host contracts deployed on Sepolia, each as its own transaction, and costs there
-  the HCU of §2.6, as Sepolia's own HCULimit counts it. The caps are the ones rule 7 counts on. Only the two
-  verifiers' answers are mocked: no key here signs for Sepolia's coprocessors or its KMS.
-- **The round** (`script/local.ts`, part of the package's `test`). The scripts of §6 play a full round on a local node
-  that holds the cleartext stack: the deployment script, then every call of §2.4, each followed by the checks the
-  round makes on Sepolia.
+- **Sepolia's host contracts** (`fork/Sepolia.t.sol`, skipped unless `SEPOLIA_RPC_URL` is set). In a fork, the
+  deployment and the calls of §2.4, with a `transferFrom`, run against the host contracts deployed on Sepolia, each as
+  its own transaction. Each costs there the HCU per transaction of §2.6, as Sepolia's own HCULimit meters it; the meter
+  has no reading for the depth. The caps are the ones rule 7 counts on. Only the two verifiers' answers are mocked: no
+  key here signs for Sepolia's coprocessors or its KMS.
+- **The round** (`script/local.ts`, part of the package's `test`). The scripts of §6 play the round on a local node that
+  holds the cleartext stack: the deployment script, then every call of §2.4, each followed by the checks the round
+  makes on Sepolia. It is played three times: with nothing late, with the season ending between the rise and the duel,
+  and with a result published too late to count.
 - **Mocks are not production.** The test stack computes in cleartext; T09 plays a full round on Sepolia.
 
 ## 6. Deployment
@@ -602,13 +604,20 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
   every call of §2.4.
   - After each transaction it checks what the rules say must have happened: by decrypting as the owner through Zama's
     SDK, by reading the ACL for who may decrypt what, and by asking Garden to do what it must refuse.
-  - It plays with two accounts it makes itself, and asks to be sent the ETH they need: about 0.025 ETH, most of which
-    comes back when the crystals are shattered. No other key enters the process.
+  - It plays with two accounts it makes itself, and asks to be sent the ETH they need: the two charges, which come back
+    when the crystals are shattered, and gas for the round at twice the fees its node suggests. What is left goes back
+    at the end. No other key enters the process.
   - Its state is saved after every step under `.round/`, out of git, so a round that is interrupted goes on from where
-    it stopped.
+    it stopped, and sends no transaction twice.
+  - Time can get in its way on Sepolia, where every result waits for the coprocessors and the relayer. If the season
+    ends between the rise and the duel, it closes the earlier season while the duel's is in progress, so that the
+    rise's MANA carries over and the duel's close still has a prize to divide. If it cannot show something, such as a
+    prize when the result came too late to count, it says so in the record with a warning.
+  - `pnpm --filter garden round:recover` is the way out of a round that cannot go on: it shatters the crystals the two
+    accounts still own and sends back what they hold.
 - **The record.** `pnpm --filter garden record` writes `docs/season0-deployment.md` from the chain, Foundry's broadcast
-  logs and the round's state: both Gardens, the host contracts as they answered, every transaction of the round and
-  what it showed.
+  logs and the round's state: both Gardens, the host contracts as they answered, every call the round made to Garden
+  and what it showed.
 - Alessio deploys, or gives an explicit go-ahead. Private keys never enter the repository.
 - **Locally.** `pnpm --filter garden round:local` starts an anvil, puts Zama's cleartext stack on it
   (`script/LocalStack.s.sol`), deploys the round's Garden with the deployment script and plays the round with the same
@@ -625,8 +634,9 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
   - Sepolia's host contracts are newer than the test stack's, and than any release of `@fhevm/solidity`, whose latest
     is the 0.13.4 Garden is built on: ACL v0.5.0, FHEVMExecutor v0.6.0, KMSVerifier v0.4.0 and HCULimit v0.5.0, with
     InputVerifier at v0.2.0 as in the tests.
-  - Nothing Garden relies on has changed. In a fork, the deployment and every call that changes Garden run against
-    those contracts and cost the HCU of §2.6, row by row (`test/fork/Sepolia.t.sol`).
+  - Nothing Garden relies on has changed. In a fork, the deployment and the calls of §2.4 run against those contracts
+    and cost, per transaction, the HCU of §2.6 (`test/fork/Sepolia.t.sol`). Sepolia's meter has no reading for the
+    depth.
   - The caps are 20,000,000 per transaction and 5,000,000 deep, as rule 7 has them. The cap per block is at its
     ceiling, and Garden is on no whitelist.
   - Proofs made on Sepolia verify with the library Garden is built on. A choice encrypted through Zama's relayer is
@@ -637,7 +647,8 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
     transfer's reseal among them.
 
 The commands, from `packages/garden`. `<account>` is a key in Foundry's encrypted keystore (`cast wallet import`), and
-`<address>` takes back what the round does not spend.
+`<address>` takes back what the round does not spend. Any Sepolia endpoint will do: the round reads nothing older than
+a minute.
 
 ```bash
 export SEPOLIA_RPC_URL=<a Sepolia endpoint>
@@ -654,6 +665,9 @@ ROUND_REFUND_TO=<address> pnpm round
 forge script script/Deploy.s.sol --rpc-url "$SEPOLIA_RPC_URL" --account <account> --broadcast --verify
 pnpm record
 ```
+
+A `forge script` that deployed and then failed to verify must not be run again as it is: it would deploy a second
+Garden. Add `--resume` to the same command, which verifies the one already there.
 
 ## 7. Before mainnet (not in Season 0)
 

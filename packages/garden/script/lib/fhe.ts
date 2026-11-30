@@ -1,4 +1,4 @@
-import { cleartext, MemoryStorage, ZamaSDK } from "@zama-fhe/sdk";
+import { cleartext, MemoryStorage, NotEntitledError, ZamaSDK } from "@zama-fhe/sdk";
 import { node } from "@zama-fhe/sdk/node";
 import { createConfig } from "@zama-fhe/sdk/viem";
 import type { Address, Hex, WalletClient } from "viem";
@@ -6,8 +6,12 @@ import { sleep, type Connection } from "./chain.ts";
 
 /** How long one request to the relayer may take, its own retries included. */
 const RELAYER_TIMEOUT = 10 * 60_000;
-/** How often a decryption is tried again on Sepolia, where a mined receipt does not mean a result is ready. */
-const ATTEMPTS = 4;
+/**
+ * How often a decryption is tried on Sepolia, where a mined receipt does not mean a result is ready: the coprocessors
+ * must compute it, and the relayer must see the grant on the ACL, which it reads from the chain itself. With the
+ * waits between attempts, a result has about six minutes to become available.
+ */
+const ATTEMPTS = 8;
 
 /**
  * Zama's SDK for one account: it encrypts inputs for Garden and that account, and decrypts what the account may read.
@@ -81,8 +85,12 @@ export async function decryptOutcome(
 }
 
 /**
- * Whether the SDK's account is refused `handles`, and how. It must be: a refusal is the expected answer, and a value
- * coming back would break RULES.md §3, invariant 3. One attempt, since a refusal is not something to try again.
+ * Asks to decrypt `handles` as an account that must not read them, and says who refused. A value coming back would
+ * break RULES.md §3, invariant 3. Any other failure is no answer, and is thrown: a relayer that is down has refused
+ * nobody.
+ *
+ * The SDK reads the ACL itself and refuses before any request leaves, so this adds to the ACL reads only that the
+ * client the app is built on keeps to them. The relayer refuses a request that does reach it in the same way.
  */
 export async function refusal(sdk: ZamaSDK, garden: Address, handles: readonly Hex[]): Promise<string> {
   const inputs = handles.map((encryptedValue) => ({ encryptedValue, contractAddress: garden }));
@@ -90,8 +98,11 @@ export async function refusal(sdk: ZamaSDK, garden: Address, handles: readonly H
   try {
     values = await sdk.decryption.decryptValues(inputs, { timeout: 2 * 60_000 });
   } catch (error) {
-    // The SDK's own errors are named for what happened. Any other is told by its first line.
-    return error instanceof Error && error.name !== "Error" ? error.name : describe(error);
+    if (error instanceof NotEntitledError) return "the SDK, which reads the ACL before it asks the relayer";
+    if (error instanceof Error && `${error.message} ${String(error.cause)}`.includes("not_allowed_on_host_acl")) {
+      return "the relayer, which reads the ACL on the chain";
+    }
+    throw error;
   }
   throw new Error(`An account that must not read these handles decrypted them: ${JSON.stringify(values, stringify)}`);
 }
@@ -104,21 +115,24 @@ async function retried<T>(connection: Connection, what: string, request: () => P
       return await request();
     } catch (error) {
       if (attempt >= attempts) throw error;
-      console.log(`  ${what} failed (${describe(error)}), trying again in ${attempt * 20} s`);
-      await sleep(attempt * 20_000);
+      const wait = Math.min(attempt * 20, 60);
+      console.log(`  ${what} not ready (${describe(error)}), trying again in ${wait} s`);
+      await sleep(wait * 1000);
     }
   }
 }
 
-/** An error's name and message, with the cause that the SDK wraps. */
+/** An error's name and message, with the cause that the SDK wraps, cut to what fits on a line or two. */
 export function describe(error: unknown): string {
   if (!(error instanceof Error)) return String(error);
   const cause = error.cause instanceof Error ? `: ${firstLine(error.cause.message)}` : "";
   return `${error.name}: ${firstLine(error.message)}${cause}`;
 }
 
+/** The relayer lists every handle it refused, so a message can run to thousands of characters. */
 function firstLine(text: string): string {
-  return text.split("\n")[0] ?? text;
+  const line = text.split("\n")[0] ?? text;
+  return line.length > 200 ? `${line.slice(0, 200)}…` : line;
 }
 
 function stringify(_key: string, value: unknown): unknown {

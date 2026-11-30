@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Address, Hex } from "viem";
 import { generatePrivateKey } from "viem/accounts";
@@ -9,6 +9,11 @@ import type { Hosts } from "./hosts.ts";
 export interface Sent {
   hash: Hex;
   from: Address;
+  /**
+   * The signed transaction, kept until it is mined: a round that is taken up again sends these same bytes, so the
+   * node sees one transaction however often it is told of it.
+   */
+  raw?: Hex;
   block?: bigint;
   gasUsed?: bigint;
 }
@@ -114,11 +119,15 @@ function isRunning(pid: number): boolean {
   }
 }
 
+/**
+ * Written beside the state and moved over it, so that a round stopped in the middle of a save still has the state it
+ * had before: the file is the only copy of the round's two keys.
+ */
 export function saveState(path: string, state: RoundState): void {
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, `${JSON.stringify(state, replace, 2)}\n`, { mode: 0o600 });
-  // `mode` applies only when the file is created.
-  chmodSync(path, 0o600);
+  const next = `${path}.next`;
+  writeFileSync(next, `${JSON.stringify(state, replace, 2)}\n`, { mode: 0o600 });
+  renameSync(next, path);
 }
 
 /** JSON has no bigint: they are written as digits followed by `n`, which nothing else in a state looks like. */

@@ -34,6 +34,8 @@ export interface RoundOptions {
   statePath?: string;
   /** Where the record is written. By default `docs/season0-deployment.md`. */
   recordPath?: string;
+  /** Called after each step, with its key. `script/local.ts` moves its chain here, as time would on Sepolia. */
+  afterStep?: (key: string) => Promise<void>;
 }
 
 /** A round on a Garden with longer seasons would wait for days, and would play in the real game. */
@@ -104,7 +106,7 @@ class Round extends Session {
     statePath: string,
     private readonly options: RoundOptions,
   ) {
-    super(connection, garden, state, statePath, options.refundTo);
+    super(connection, garden, state, statePath, options.refundTo, options.afterStep);
   }
 
   async play(): Promise<void> {
@@ -150,6 +152,7 @@ class Round extends Session {
       await this.openLobby("open-2", "A lobby, to be fought");
       await this.join();
       await this.publish();
+      await this.carryOver();
       await this.transfer();
       await this.closeSeason();
       await this.shatter("shatter-a", "a");
@@ -279,9 +282,12 @@ class Round extends Session {
       );
       this.note(step, "Garden refuses the same encrypted choice a second time (ChoiceReused)");
       const pot = await this.read<Hex>("potOf", [paidIn]);
-      check(!(await this.allowed(pot, this.alice.account.address)), "Alice may not read the centre");
+      check(await this.allowed(pot, this.garden), "Garden may compute on the centre");
+      for (const player of [this.alice, this.bob]) {
+        check(!(await this.allowed(pot, player.account.address)), `${player.name} may not read the centre`);
+      }
       check(!(await this.isPublic(pot)), "the centre is not public");
-      this.note(step, "The ACL grants the centre's total to Garden alone");
+      this.note(step, "The ACL grants the centre's total to Garden and to neither player, and it is not public");
     });
   }
 
@@ -449,18 +455,28 @@ class Round extends Session {
       const [wins, losses] = await this.read<[number, number]>("recordOf", [winner.id]);
       const [loserWins, loserLosses] = await this.read<[number, number]>("recordOf", [loser.id]);
       check(wins === 1 && losses === 0 && loserWins === 0 && loserLosses === 1, "both records count the duel");
+      // RULES.md §8: the result counts for the season the duel was fought in if it is published less than the close
+      // delay after that season ends, and afterwards only in the records.
+      const inTime = (await this.blockTime(receipt)) < this.seasonEnd(season) + this.params.seasonCloseDelay;
       const [top, topWins] = await this.read<[readonly bigint[], readonly number[], boolean]>("rankingOf", [season]);
-      const counted = top[0] === winner.id && topWins[0] === 1 && top[1] === 0n && top[2] === 0n;
-      if (counted) {
+      if (inTime) {
+        check(
+          top[0] === winner.id && topWins[0] === 1 && top[1] === 0n && top[2] === 0n,
+          `crystal ${winner.id} alone is ranked in season ${season}, with one win`,
+        );
         this.note(
           step,
           `Crystal ${winner.id} won: 1 win in its record and first in season ${season}; crystal ${loser.id} has 1 loss`,
         );
       } else {
-        // Not a failure of Garden's: RULES.md §8 counts a result only if it is published in time.
+        check(
+          top[0] === 0n && top[1] === 0n && top[2] === 0n,
+          `a result published after season ${season} could be closed does not count for it`,
+        );
         this.note(
           step,
-          `WARNING: the result came after season ${season} could be closed, so it counts only in the records`,
+          `WARNING: the result was published after season ${season} could be closed, so it counts in the records ` +
+            "and not in the season (RULES.md §8): the close will pay no prize",
         );
       }
 
@@ -474,6 +490,43 @@ class Round extends Session {
         `The stake moved: crystal ${a.id} holds ${creatorMana} MANA and crystal ${b.id} holds ${challengerMana}`,
       );
     });
+  }
+
+  /**
+   * RULES.md §8: what a closed season's centre does not pay goes to the season in progress. If the season changed
+   * between the rise and the duel, the rise's MANA sits in a season with no winner, and the duel's season would close
+   * on an empty centre. That earlier season is closed here, as soon as it can be and while the duel's is in progress,
+   * so that its centre carries over and the duel's close has a prize to divide. Usually there is nothing to carry.
+   */
+  private async carryOver(): Promise<void> {
+    const duelSeason = this.state.season;
+    check(duelSeason !== undefined, "the duel was fought");
+    const earlier = Object.entries(this.state.pots)
+      .map(([season, held]) => ({ season: BigInt(season), held }))
+      .filter(({ season, held }) => season < duelSeason && held > 0n);
+    for (const { season, held } of earlier) {
+      await this.step(`carry-${season}`, `Bob closes season ${season}, whose centre holds the rise`, async (step) => {
+        if (!step.sent) {
+          const closable = this.seasonEnd(season) + this.params.seasonCloseDelay;
+          await waitUntil(this.connection, closable, `until season ${season} can be closed`);
+        }
+        const receipt = await this.send(step, this.bob, "closeSeason", [season]);
+        const closed = this.event<{ first: bigint; second: bigint; third: bigint }>(receipt, "SeasonClosed");
+        check(closed.first === 0n && closed.second === 0n && closed.third === 0n, `season ${season} had no winner`);
+        check(BigInt(await this.read<Hex>("potOf", [season])) === 0n, "the closed season's centre is empty");
+
+        const into = this.seasonAt(await this.blockTime(receipt));
+        this.state.pots[season.toString()] = 0n;
+        this.state.pots[into.toString()] = (this.state.pots[into.toString()] ?? 0n) + held;
+        this.note(step, `Season ${season} had no winner: its ${held} MANA went to the centre of season ${into}`);
+        if (into !== duelSeason) {
+          this.note(
+            step,
+            `WARNING: season ${duelSeason}, the duel's, had ended by then, so its close will pay no prize`,
+          );
+        }
+      });
+    }
   }
 
   /** RULES.md §4 and SEASON0.md §6: a transfer seals the level and MANA again for the new owner. */
@@ -527,8 +580,8 @@ class Round extends Session {
         "The ACL grants the new level and MANA to Garden and Bob, not to Alice, who keeps the element (RULES.md §4)",
       );
 
-      const why = await refusal(this.alice.sdk, this.garden, [after.level, after.mana]);
-      this.note(step, `Alice asked to decrypt the new level and MANA and was refused (${why})`);
+      const by = await refusal(this.alice.sdk, this.garden, [after.level, after.mana]);
+      this.note(step, `Alice asked to decrypt the new level and MANA and was refused by ${by}`);
     });
   }
 
@@ -584,7 +637,13 @@ class Round extends Session {
       const into = this.seasonAt(await this.blockTime(receipt));
       this.state.pots[season.toString()] = 0n;
       this.state.pots[into.toString()] = (this.state.pots[into.toString()] ?? 0n) + rest;
-      if (rest > 0n) this.note(step, `The other ${rest} MANA went to the centre of season ${into}`);
+      if (rest === pot) {
+        // The close still ran, and the checks below hold, but it divided nothing: say so rather than pass in silence.
+        const why = pot === 0n ? "its centre was empty" : "no crystal was ranked in it";
+        this.note(step, `WARNING: the close of season ${season} paid no prize, because ${why}`);
+      }
+      if (rest > 0n)
+        this.note(step, `The ${rest === pot ? "" : "other "}${rest} MANA went to the centre of season ${into}`);
 
       // Both crystals are Bob's since the transfer.
       const { mana: first } = await this.verifyCrystal("a", this.bob);
@@ -626,6 +685,33 @@ class Round extends Session {
       const [wins, losses] = await this.read<[number, number]>("recordOf", [facts.id]);
       this.note(step, `Crystal ${facts.id} is burned, ${returned}and its record stays: ${wins} won, ${losses} lost`);
     });
+  }
+
+  /**
+   * The way out of a round that cannot go on: every crystal the two accounts still own is shattered, after its lobby
+   * is cancelled if it waits in one, and what the accounts hold goes back. Nothing is checked here beyond that each
+   * transaction is mined, and the round cannot be taken up again afterwards.
+   */
+  async recover(): Promise<void> {
+    try {
+      this.state.params = await readParams(this.connection, this.garden, this.abi);
+      const last = await this.read<bigint>("lastTokenId");
+      for (const player of [this.alice, this.bob]) {
+        const [owned] = await this.read<[readonly bigint[], bigint]>("crystalsOf", [player.account.address, 1n, last]);
+        for (const id of owned) {
+          const waitingIn = (await this.crystal(id)).openLobby;
+          if (waitingIn !== 0n) {
+            const opened = (await this.read<LobbyView>("lobbyOf", [waitingIn])).openedAt;
+            await waitUntil(this.connection, opened + this.params.lobbyTimeout, "for the lobby's timeout");
+            await this.send({ title: "", notes: [], done: false }, player, "cancelLobby", [waitingIn]);
+          }
+          await this.send({ title: "", notes: [], done: false }, player, "shatter", [id]);
+        }
+      }
+      await this.refund();
+    } finally {
+      this.terminate();
+    }
   }
 
   // -- What the round counts and reads -------------------------------------------------------------------------
@@ -687,6 +773,15 @@ class Round extends Session {
 
 /** Plays the round, or goes on with one that was interrupted, and writes its record. */
 export async function playRound(options: RoundOptions): Promise<void> {
+  await withRound(options, (round) => round.play());
+}
+
+/** Gives up a round: shatters what its accounts own and sends back what they hold. */
+export async function recoverRound(options: RoundOptions): Promise<void> {
+  await withRound(options, (round) => round.recover());
+}
+
+async function withRound(options: RoundOptions, run: (round: Round) => Promise<void>): Promise<void> {
   const connection = await connect(options.rpcUrl);
   const garden = options.garden ?? latestDeployment(connection.chain.id, "round")?.address;
   if (!garden) {
@@ -697,7 +792,7 @@ export async function playRound(options: RoundOptions): Promise<void> {
   const unlock = lockState(statePath);
   try {
     const state = loadState(statePath, connection.chain.id, garden);
-    await new Round(connection, garden, state, statePath, options).play();
+    await run(new Round(connection, garden, state, statePath, options));
   } finally {
     unlock();
   }
@@ -724,7 +819,9 @@ async function main(): Promise<void> {
   }
   const refundTo = address("ROUND_REFUND_TO", process.env.ROUND_REFUND_TO);
   if (!refundTo) throw new Error("Set ROUND_REFUND_TO to the address that takes back what the round does not spend.");
-  await playRound({ rpcUrl, garden: address("GARDEN_ADDRESS", process.env.GARDEN_ADDRESS), refundTo });
+  const options = { rpcUrl, garden: address("GARDEN_ADDRESS", process.env.GARDEN_ADDRESS), refundTo };
+  if (process.argv.includes("--recover")) await recoverRound(options);
+  else await playRound(options);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

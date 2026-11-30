@@ -62,7 +62,9 @@ export async function connect(rpcUrl: string): Promise<Connection> {
         verifyingContractAddressDecryption: CLEARTEXT_DECRYPTION_ADDRESS,
         verifyingContractAddressInputVerification: CLEARTEXT_INPUT_VERIFICATION_ADDRESS,
       },
-      publicClient: createPublicClient({ chain, transport: http(rpcUrl) }),
+      // A local node mines a transaction as it arrives: asking for its receipt every four seconds, as for Sepolia's
+      // blocks, would be most of what a local round takes.
+      publicClient: createPublicClient({ chain, transport: http(rpcUrl), pollingInterval: 100 }),
       explorer: undefined,
     };
   }
