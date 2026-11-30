@@ -1,2 +1,7 @@
 out/
 cache/
+# What `forge script --broadcast` sent, by chain. The round reads it; the record that is kept is
+# docs/season0-deployment.md.
+broadcast/
+# The state of a scripted round, with the two throwaway keys it plays with.
+.round/
