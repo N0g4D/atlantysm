@@ -491,6 +491,8 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
 ## 3. Toolchain
 
 - **Solidity:** solc 0.8.24, EVM `cancun`, the optimizer on at 200 runs; Foundry 1.7.1, pinned in CI.
+  - Foundry 1.7.1 predates Glamsterdam, which Sepolia has run since 6 October 2026. Its simulations, its anvil and its
+    fork tests price gas by the rules before it, so gas on Sepolia is asked of a Sepolia node (§6).
   - Every FHE call inlines its checks. At T08, as at T07, `Garden` is 19,506 bytes with the optimizer, of the 24,576
     allowed, so 5,070 are left; its initcode is 23,298 of 49,152. Without the optimizer it would be 32,155 and could not
     be deployed, so the optimizer is not optional. At T06 the two figures were 19,262 and 31,805, at T05 16,662 and
@@ -582,11 +584,12 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
   deployment and the calls of §2.4, with a `transferFrom`, run against the host contracts deployed on Sepolia, each as
   its own transaction. Each costs there the HCU per transaction of §2.6, as Sepolia's own HCULimit meters it; the meter
   has no reading for the depth. The caps are the ones rule 7 counts on. Only the two verifiers' answers are mocked: no
-  key here signs for Sepolia's coprocessors or its KMS.
+  key here signs for Sepolia's coprocessors or its KMS. Forge runs the fork in its own EVM, with Sepolia's state but
+  not Sepolia's gas (§6): the test says nothing about gas.
 - **The round** (`script/local.ts`, part of the package's `test`). The scripts of §6 play the round on a local node that
   holds the cleartext stack: the deployment script, then every call of §2.4, each followed by the checks the round
   makes on Sepolia. It is played three times: with nothing late, with the season ending between the rise and the duel,
-  and with a result published too late to count.
+  and with a result published too late to count. The local node prices gas as Sepolia did before Glamsterdam.
 - **Mocks are not production.** The test stack computes in cleartext; T09 plays a full round on Sepolia.
 
 ## 6. Deployment
@@ -599,14 +602,19 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
     every balance, stake and prize it checked would be zero.
   - It refuses every chain but Sepolia and a local node, and `--verify` verifies the source on Etherscan with the
     build's settings (§3).
-- **The round.** `script/round.ts` plays T09's round on the Garden that `round()` deployed: two crystals, a rise, a lobby
-  cancelled and one fought, the duel's publication, a transfer, the season's close and both crystals shattered. That is
-  every call of §2.4.
+  - On Sepolia it is sent with `--skip-simulation`, so that Forge takes the deployment's gas from the node. By its
+    own simulation, which prices gas as Sepolia did before Glamsterdam, Forge gives the deployment 5.9 million gas of
+    the 31.2 million it takes.
+- **The round.** `script/round.ts` plays T09's round on the Garden that `round()` deployed: two crystals, a rise, a
+  lobby cancelled and one fought, the duel's publication, a transfer, the season's close and both crystals shattered.
+  That is every call of §2.4.
   - After each transaction it checks what the rules say must have happened: by decrypting as the owner through Zama's
     SDK, by reading the ACL for who may decrypt what, and by asking Garden to do what it must refuse.
   - It plays with two accounts it makes itself, and asks to be sent the ETH they need: the two charges, which come back
     when the crystals are shattered, and gas for the round at twice the fees its node suggests. What is left goes back
     at the end. No other key enters the process.
+  - Every transaction it sends, ETH transfers included, is given the gas the node estimates and 30% more, and its
+    receipt is checked: one that fails on chain stops the round, which can then be run again.
   - Its state is saved after every step under `.round/`, out of git, so a round that is interrupted goes on from where
     it stopped, and sends no transaction twice.
   - Time can get in its way on Sepolia, where every result waits for the coprocessors and the relayer. If the season
@@ -629,7 +637,9 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
     `isBlockHCUWhitelisted`). Zama's test library says the deployed hosts set it at its ceiling. A lower cap could make
     a join or a close fail in a busy block, but never `publish`, which costs no HCU;
   - a transfer in the scripted round, so that the reseal, the cast of `GARDEN_ZERO` and the `or`, runs on the real
-    coprocessor at least once.
+    coprocessor at least once;
+  - gas. Sepolia runs Glamsterdam, and Forge, the fork test and the local round price gas by the rules before it.
+    Only a Sepolia node says what a transaction takes there: its estimate, `eth_simulateV1`, or the transaction itself.
 - **What T09 found**, on 30 November 2026 at block 12,244,830, before deploying anything:
   - Sepolia's host contracts are newer than the test stack's, and than any release of `@fhevm/solidity`, whose latest
     is the 0.13.4 Garden is built on: ACL v0.5.0, FHEVMExecutor v0.6.0, KMSVerifier v0.4.0 and HCULimit v0.5.0, with
@@ -645,26 +655,70 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
     mocked.
   - Left for the round on Sepolia: the values the coprocessors compute and the KMS decrypts for an owner, the
     transfer's reseal among them.
+- **What the first deployments found**, on 2 December 2026:
+  - Alessio's first two deployments of the round's Garden ran out of gas, and both failed where the code is stored,
+    after the constructor's calls to the host contracts had gone through: "contract creation code storage out of gas".
+    - `0xe9fc45ccbf33b6112eb674cd2f15571f20bcf9c35132ce0b1732224c6488e934`, with 5,886,461 gas, at block 12,257,477;
+    - `0x2d56238681860526c608a405ed71246522ba92b08501e3291a0eabd49a0be916`, with 13,584,141, at block 12,257,597.
+  - Sepolia has run Glamsterdam since 6 October 2026, from block 11,856,337. With EIP-8037, creating state is charged
+    by the byte on top of the execution: 1,530 gas per byte of deployed code where it was 200, 183,600 per new account
+    and 97,920 per new storage slot. Garden's deployment takes 31,174,907 gas there, 29.8 million of it for its 19,506
+    bytes of code.
+  - Foundry 1.7.1 does not implement Glamsterdam: `anvil --hardfork amsterdam` stops on "unimplemented Amsterdam".
+    `forge script` gives a deployment the gas of its own simulation, 4,528,047, times the multiplier, unless
+    `--skip-simulation` makes it ask the node.
+  - The cap of 2^24 gas per transaction (EIP-7825) now bounds the execution only. A transaction may be given more, and
+    the gas for new state comes from what lies above the cap.
+  - The host contracts had not changed since 30 November: the same implementations, versions and code.
+  - What the round's calls take on Sepolia, simulated with `eth_simulateV1` at block 12,257,803 on two clients, reth
+    and Nethermind, which agree. The two verifiers are stubbed there; their own cost, read from real transactions on
+    Sepolia, is added. With its transfers of ETH, the round takes about 13.5 million gas.
+
+    | Call | Gas on Sepolia |
+    |---|---|
+    | the deployment | 31,174,907 |
+    | `forge`, the first; then 1,574,480 and 1,476,560 | 1,770,320 |
+    | `attune`, with the input verifier's 165,922 | 1,453,130 |
+    | `openLobby`, the first; then 1,103,676 | 1,201,596 |
+    | `cancelLobby` | 537,334 |
+    | `joinLobby`, the first; then 2,073,062 | 2,170,982 |
+    | `publish`, with the KMS verifier's 282,588 to 323,288 | 909,000 to 950,000 |
+    | `transferFrom` | 763,840 |
+    | `closeSeason`, one winner; three winners take 1,818,428 | 896,900 |
+    | `shatter` | 370,341 to 393,573 |
+  - A transfer of ETH takes 204,600 gas to an account that does not exist yet, and 21,000 to one that does. The round
+    gave Bob's first funding a fixed 21,000, which would have failed. It now takes every gas limit from the node.
 
 The commands, from `packages/garden`. `<account>` is a key in Foundry's encrypted keystore (`cast wallet import`), and
 `<address>` takes back what the round does not spend. Any Sepolia endpoint will do: the round reads nothing older than
-a minute.
+a minute. The Etherscan key is for `--verify`.
 
 ```bash
 export SEPOLIA_RPC_URL=<a Sepolia endpoint>
-export ETHERSCAN_API_KEY=<key>   # for --verify
+export ETHERSCAN_API_KEY=<key>
+```
 
-# What Sepolia's host contracts answer today. It sends nothing.
+What Sepolia's host contracts answer today. It sends nothing, and says nothing about gas.
+
+```bash
 forge test --match-path "test/fork/*" -vv
+```
 
-# The round's Garden, then the round: about 45 minutes.
-forge script script/Deploy.s.sol --sig "round()" --rpc-url "$SEPOLIA_RPC_URL" --account <account> --broadcast --verify
+The round's Garden, then the round, which takes about 45 minutes.
+
+```bash
+forge script script/Deploy.s.sol --sig "round()" --rpc-url "$SEPOLIA_RPC_URL" --account <account> --broadcast --verify --skip-simulation
 ROUND_REFUND_TO=<address> pnpm round
+```
 
-# Season 0's Garden, then the record.
-forge script script/Deploy.s.sol --rpc-url "$SEPOLIA_RPC_URL" --account <account> --broadcast --verify
+Season 0's Garden, then the record.
+
+```bash
+forge script script/Deploy.s.sol --rpc-url "$SEPOLIA_RPC_URL" --account <account> --broadcast --verify --skip-simulation
 pnpm record
 ```
+
+The blocks hold no comments: zsh, the default shell on macOS, does not take them at its prompt.
 
 A `forge script` that deployed and then failed to verify must not be run again as it is: it would deploy a second
 Garden. Add `--resume` to the same command, which verifies the one already there.

@@ -40,8 +40,8 @@ export interface RoundOptions {
 
 /** A round on a Garden with longer seasons would wait for days, and would play in the real game. */
 const LONGEST_SEASON = 2n * 60n * 60n;
-/** Gas for the whole round, with room to spare: it uses about 9 million. */
-const GAS_BUDGET = 14_000_000n;
+/** Gas for the whole round, with room to spare: on Sepolia it takes about 13.5 million (SEASON0.md §6). */
+const GAS_BUDGET = 20_000_000n;
 /** Kept for gas whatever the fees are when the round starts, in case they rise while it runs. */
 const LEAST_FOR_GAS = parseEther("0.005");
 

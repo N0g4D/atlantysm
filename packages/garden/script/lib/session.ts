@@ -29,10 +29,12 @@ import { saveState, type RoundState, type Step } from "./state.ts";
 
 /** What a transaction is given over its estimate. The estimate is exact unless a block boundary moves an accrual. */
 const GAS_HEADROOM = 130n;
-/** More gas than any call of the round uses: the costliest, joining a lobby, takes about 2 million. */
+/**
+ * What an account is given for a call before the node is asked what the call takes: viem puts the fees in the
+ * question, and a node tries no more gas than the account can pay for. More than any call of the round: the costliest,
+ * joining a lobby, takes 2.2 million gas on Sepolia (SEASON0.md §6).
+ */
 const GAS_PER_CALL = 3_000_000n;
-/** What sending ETH to an account that is not a contract costs. */
-const TRANSFER_GAS = 21_000n;
 /** How long a transaction is waited for before the round stops, to be run again. */
 const MINED_WITHIN = 15 * 60_000;
 /**
@@ -302,16 +304,9 @@ export abstract class Session {
       const fees = await this.fees();
       // With gas for another call, so that Bob is not paid before each one.
       const value = needed - balance + GAS_PER_CALL * fees.maxFeePerGas;
-      await this.ensureFunded(this.alice, value + TRANSFER_GAS * fees.maxFeePerGas);
-      const hash = await this.alice.wallet.sendTransaction({
-        account: this.alice.account,
-        chain: this.connection.chain,
-        to: address,
-        value,
-        gas: TRANSFER_GAS,
-        ...fees,
-      });
-      this.mined(await client.waitForTransactionReceipt({ hash, timeout: MINED_WITHIN }));
+      // A transfer takes far less gas than a call, so Alice is asked once, before the node prices the transfer.
+      await this.ensureFunded(this.alice, value + GAS_PER_CALL * fees.maxFeePerGas);
+      await this.sendEth(this.alice, address, value, await this.transferGas(this.alice.account.address, address), fees);
       return;
     }
 
@@ -345,31 +340,52 @@ export abstract class Session {
   protected async refund(): Promise<void> {
     const client = this.connection.publicClient;
     for (const player of [this.bob, this.alice]) {
-      const account = player.account;
+      const address = player.account.address;
       // Read where the round's last transaction was mined, like Garden: a node that has not seen a charge come back
       // would send less than the account holds.
-      const balance = await this.seen(() => client.getBalance({ address: account.address, blockNumber: this.pin() }));
+      const balance = await this.seen(() => client.getBalance({ address, blockNumber: this.pin() }));
+      if (balance === 0n) continue;
       const fees = await this.fees();
-      let gas: bigint;
-      try {
-        gas = await client.estimateGas({ account, to: this.refundTo, value: 1n, blockNumber: this.pin() });
-      } catch {
-        // An account left with less than the transfer costs has nothing to send back.
-        continue;
-      }
+      const gas = await this.transferGas(address, this.refundTo);
       // The fee is at most the gas times the highest price offered, so this much can always be sent.
       const value = balance - gas * fees.maxFeePerGas;
-      if (value <= 0n) continue;
-      const hash = await player.wallet.sendTransaction({
-        account,
-        chain: this.connection.chain,
-        to: this.refundTo,
-        value,
-        gas,
-        ...fees,
-      });
-      this.mined(await client.waitForTransactionReceipt({ hash, timeout: MINED_WITHIN }));
+      if (value <= 0n) {
+        console.log(`${player.name} keeps ${formatEther(balance)} ETH, less than sending it back would cost`);
+        continue;
+      }
+      await this.sendEth(player, this.refundTo, value, gas, fees);
       console.log(`${player.name} sent ${formatEther(value)} ETH back to ${this.refundTo}`);
+    }
+  }
+
+  /**
+   * The gas a transfer of ETH from `from` to `to` is given: the node's estimate, with the headroom of a call. Since
+   * Glamsterdam (SEASON0.md §6) the gas depends on the recipient: on Sepolia a transfer to an account that does not
+   * exist yet takes 204,600, and one to an account that does 21,000. The node is asked without fees, so the sender
+   * need only hold the one wei it is asked about.
+   */
+  private async transferGas(from: Address, to: Address): Promise<bigint> {
+    const estimate = await this.seen(() => this.connection.publicClient.estimateGas({ account: from, to, value: 1n }));
+    return (estimate * GAS_HEADROOM) / 100n;
+  }
+
+  /**
+   * Sends ETH from one of the round's accounts and waits for it. A transfer given too little gas is mined all the same
+   * and fails, so its receipt is checked: one that failed stops the round, which can then be run again.
+   */
+  private async sendEth(from: Player, to: Address, value: bigint, gas: bigint, fees: Fees): Promise<void> {
+    const hash = await from.wallet.sendTransaction({
+      account: from.account,
+      chain: this.connection.chain,
+      to,
+      value,
+      gas,
+      ...fees,
+    });
+    const receipt = await this.connection.publicClient.waitForTransactionReceipt({ hash, timeout: MINED_WITHIN });
+    this.mined(receipt);
+    if (receipt.status !== "success") {
+      throw new Error(`${from.name}'s transfer of ${formatEther(value)} ETH to ${to} failed on chain in ${hash}.`);
     }
   }
 

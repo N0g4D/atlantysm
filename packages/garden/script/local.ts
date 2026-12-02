@@ -113,7 +113,17 @@ function forgeScript(rpcUrl: string, script: string, ...flags: string[]): void {
 
 async function play(connection: Connection, scenario: Scenario, deployer: Address, work: string): Promise<void> {
   console.log(`\n=== ${scenario.name} ===`);
-  forgeScript(connection.rpcUrl, "script/Deploy.s.sol", "--sig", "round()", "--unlocked", "--sender", deployer);
+  // As on Sepolia (SEASON0.md §6), Forge takes the deployment's gas from the node, not from its own simulation.
+  forgeScript(
+    connection.rpcUrl,
+    "script/Deploy.s.sol",
+    "--sig",
+    "round()",
+    "--unlocked",
+    "--sender",
+    deployer,
+    "--skip-simulation",
+  );
   const garden = latestDeployment(connection.chain.id, "round");
   if (!garden) throw new Error("Forge recorded no deployment of Garden");
   const params = await readParams(connection, garden.address, gardenAbi());

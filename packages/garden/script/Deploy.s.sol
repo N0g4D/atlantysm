@@ -12,6 +12,9 @@ import {Garden} from "../src/Garden.sol";
  * @dev The script holds no key. `forge script` signs with the account it is given (`--account`, a hardware wallet, or
  *      anvil's unlocked accounts), and without `--broadcast` it only simulates the deployment against the chain's
  *      state. Garden has no owner, so the deployer is granted nothing and keeps no role (SEASON0.md §2).
+ *      On Sepolia it is sent with `--skip-simulation`, so that the gas comes from the node. Sepolia runs Glamsterdam,
+ *      whose gas Forge 1.7.1 does not know: by its own simulation it gives the deployment 5.9 million gas of the 31.2
+ *      million it takes there (SEASON0.md §6).
  */
 contract Deploy is Script {
     uint256 internal constant SEPOLIA = 11155111;
