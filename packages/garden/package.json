@@ -3,9 +3,14 @@
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
+  "type": "module",
   "scripts": {
     "build": "forge build",
-    "test": "forge test"
+    "test": "forge test && tsc --noEmit && tsx script/local.ts",
+    "round": "tsx script/round.ts",
+    "round:local": "tsx script/local.ts",
+    "round:recover": "tsx script/round.ts --recover",
+    "record": "tsx script/round.ts --record"
   },
   "dependencies": {
     "@fhevm/solidity": "^0.13.4",
@@ -14,6 +19,12 @@
   },
   "devDependencies": {
     "@fhevm/forge": "^0.13.1",
-    "forge-std": "git+https://github.com/foundry-rs/forge-std.git#v1.11.0"
+    "@fhevm/host-contracts-cleartext": "^0.13.0",
+    "@types/node": "^20",
+    "@zama-fhe/sdk": "^3.8.0",
+    "forge-std": "git+https://github.com/foundry-rs/forge-std.git#v1.11.0",
+    "tsx": "^4.23.0",
+    "typescript": "5.4.2",
+    "viem": "^2.58.4"
   }
 }

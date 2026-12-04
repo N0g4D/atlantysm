@@ -51,7 +51,7 @@ request ticks its task here.
   size, fill in the HCU table in §2.6, and have a subagent that has not seen the contract being written review it
   against the invariants in `RULES.md` §3.
   *Done when* every finding is fixed or recorded with a reason.
-- [ ] **T09 · Sepolia.** The deployment script, verification on Etherscan, and a scripted full round on Sepolia:
+- [x] **T09 · Sepolia.** The deployment script, verification on Etherscan, and a scripted full round on Sepolia:
   two crystals, an attunement, a lobby, a duel, its publication, a transfer and a season closed. Use a deployment
   with a short season for the round, and make the checks in `SEASON0.md` §6. Record the addresses and transaction
   hashes in `docs/season0-deployment.md`. Alessio deploys, or gives the go-ahead.
