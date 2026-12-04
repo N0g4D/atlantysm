@@ -493,6 +493,8 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
 - **Solidity:** solc 0.8.24, EVM `cancun`, the optimizer on at 200 runs; Foundry 1.7.1, pinned in CI.
   - Foundry 1.7.1 predates Glamsterdam, which Sepolia has run since 6 October 2026. Its simulations, its anvil and its
     fork tests price gas by the rules before it, so gas on Sepolia is asked of a Sepolia node (§6).
+  - Its cache does not count the remappings. After a change to `remappings.txt`, build with `--force`, or an
+    artifact older than the change will not match what is deployed (§6).
   - Every FHE call inlines its checks. At T08, as at T07, `Garden` is 19,506 bytes with the optimizer, of the 24,576
     allowed, so 5,070 are left; its initcode is 23,298 of 49,152. Without the optimizer it would be 32,155 and could not
     be deployed, so the optimizer is not optional. At T06 the two figures were 19,262 and 31,805, at T05 16,662 and
@@ -590,7 +592,7 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
   holds the cleartext stack: the deployment script, then every call of §2.4, each followed by the checks the round
   makes on Sepolia. It is played three times: with nothing late, with the season ending between the rise and the duel,
   and with a result published too late to count. The local node prices gas as Sepolia did before Glamsterdam.
-- **Mocks are not production.** The test stack computes in cleartext; T09 plays a full round on Sepolia.
+- **Mocks are not production.** The test stack computes in cleartext; T09 played a full round on Sepolia (§6).
 
 ## 6. Deployment
 
@@ -605,6 +607,10 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
   - On Sepolia it is sent with `--skip-simulation`, so that Forge takes the deployment's gas from the node. By its
     own simulation, which prices gas as Sepolia did before Glamsterdam, Forge gives the deployment 5.9 million gas of
     the 31.2 million it takes.
+  - And with `--force`, which builds everything again first. Forge 1.7.1's cache does not count the remappings, and
+    solc writes them into the metadata at the end of the bytecode. After a change to `remappings.txt`, a file that has
+    not changed keeps its older artifact, with other metadata than the code the script deploys, and `--verify` finds
+    no match (below).
 - **The round.** `script/round.ts` plays T09's round on the Garden that `round()` deployed: two crystals, a rise, a
   lobby cancelled and one fought, the duel's publication, a transfer, the season's close and both crystals shattered.
   That is every call of §2.4.
@@ -624,8 +630,9 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
   - `pnpm --filter garden round:recover` is the way out of a round that cannot go on: it shatters the crystals the two
     accounts still own and sends back what they hold.
 - **The record.** `pnpm --filter garden record` writes `docs/season0-deployment.md` from the chain, Foundry's broadcast
-  logs and the round's state: both Gardens, the host contracts as they answered, every call the round made to Garden
-  and what it showed.
+  logs and the round's state: both Gardens and the deployments of them that failed, the host contracts as they
+  answered, every call the round made to Garden and what it showed. What neither the chain nor the logs hold, such as
+  what Etherscan answered, is written by hand under its last line, and the command keeps it.
 - Alessio deploys, or gives an explicit go-ahead. Private keys never enter the repository.
 - **Locally.** `pnpm --filter garden round:local` starts an anvil, puts Zama's cleartext stack on it
   (`script/LocalStack.s.sol`), deploys the round's Garden with the deployment script and plays the round with the same
@@ -688,6 +695,52 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
     | `shatter` | 370,341 to 393,573 |
   - A transfer of ETH takes 204,600 gas to an account that does not exist yet, and 21,000 to one that does. The round
     gave Bob's first funding a fixed 21,000, which would have failed. It now takes every gas limit from the node.
+- **What the round showed**, on 3 December 2026 (`docs/season0-deployment.md`):
+  - Every check passed, with no warning. The values the coprocessors computed and the KMS decrypted were the ones the
+    rules give, the transfer's reseal among them, and the ACL let nobody else decrypt them. Alice and Bob sent 16
+    transactions, and none failed.
+  - Each call took the gas the simulation of 2 December gave, to within a few hundred. `publish`, whose KMS check the
+    simulation could only price from other contracts' transactions, came out just above that range:
+
+    | Call | Simulated | In the round |
+    |---|---|---|
+    | `forge`, Alice's, then Bob's | 1,770,320 and 1,574,480 | 1,770,316 and 1,574,480 |
+    | `attune` | 1,453,130 | 1,452,675 |
+    | `openLobby`, the first, then the second | 1,201,596 and 1,103,676 | 1,201,596 and 1,103,676 |
+    | `cancelLobby` | 537,334 | 537,330 |
+    | `joinLobby` | 2,170,982 | 2,170,982 |
+    | `publish` | 909,000 to 950,000 | 952,768 |
+    | `transferFrom` | 763,840 | 764,208 |
+    | `closeSeason`, one winner | 896,900 | 896,896 |
+    | `shatter`, twice | 393,573 and 370,341 | 393,573 and 370,337 |
+    | ETH to an account that did not exist yet, then to one that did | 204,600 and 21,000 | 204,600 and 21,000 |
+
+    The twelve calls took 13,188,837 gas, and the round 13,456,437 with its transfers of ETH. At base fees of 20 to 152
+    wei that cost 485,219,463 wei: of the 0.025 ETH sent to Alice, 0.0249999995 came back. The round's Garden took the
+    31,174,907 gas the simulation gave for its deployment, and Season 0's 12 more, for a non-zero byte more in its
+    arguments.
+  - Alice's ETH arrived at 09:30:48 UTC, in block 12,262,275. From there to the last refund the round took 26 minutes.
+    Its twelve calls took 24 min 48 s, of which 18 min 36 s went on waiting for the season to end and its close delay
+    to pass, and a minute on the lobby's timeout. The round had been started at 23:14 the evening before, and its
+    calls began once the ETH arrived.
+  - The relayer answered within a block. Where nothing else had to be waited for, the round decrypted what the
+    transaction before had computed, checked it, and had its next transaction mined in the following block: 12 s from
+    block to block after `attune`, `cancelLobby` and the second `openLobby`, and from Alice's `forge` to her transfer
+    to Bob. The public decryption of the duel's outcome with its KMS proof took one block more: 24 s from `joinLobby`
+    to `publish`. A result that is not ready is asked for again after 20 s (`script/lib/fhe.ts`), so in those steps
+    the first answer was the result. The encrypted input of `attune` was made, sent and mined within 26 s of the
+    crystal having the MANA it needed.
+- **What the verification found**, on 4 December 2026:
+  - `--verify` found no matching bytecode for either Garden, and `forge verify-contract --guess-constructor-args`
+    answered "Local bytecode doesn't match on-chain bytecode".
+  - The code on chain was right. A clean build of this commit reproduces both creation codes and both runtimes byte
+    for byte, immutables and constructor arguments aside, and so does solc 0.8.24 on the input Forge sends to
+    Etherscan.
+  - `out/Garden.sol/Garden.json` was older: built on 26 November, before T09 added `@fhevm/host-contracts-cleartext/`
+    to `remappings.txt`. Forge's cache kept it, while `Deploy.s.sol`, built after the change, carried a Garden compiled
+    with the new list. The two differed only in the 32 bytes of the metadata's hash.
+  - After `forge build --force`, `forge verify-contract` with the constructor's arguments verified Season 0's Garden
+    as an exact match. Etherscan shows the round's as a similar match: the same code as Season 0's.
 
 The commands, from `packages/garden`. `<account>` is a key in Foundry's encrypted keystore (`cast wallet import`), and
 `<address>` takes back what the round does not spend. Any Sepolia endpoint will do: the round reads nothing older than
@@ -704,24 +757,27 @@ What Sepolia's host contracts answer today. It sends nothing, and says nothing a
 forge test --match-path "test/fork/*" -vv
 ```
 
-The round's Garden, then the round, which takes about 45 minutes.
+The round's Garden, then the round. It takes under 45 minutes, most of them waiting for a season to close: 26 on
+3 December.
 
 ```bash
-forge script script/Deploy.s.sol --sig "round()" --rpc-url "$SEPOLIA_RPC_URL" --account <account> --broadcast --verify --skip-simulation
+forge script script/Deploy.s.sol --sig "round()" --rpc-url "$SEPOLIA_RPC_URL" --account <account> --broadcast --verify --skip-simulation --force
 ROUND_REFUND_TO=<address> pnpm round
 ```
 
 Season 0's Garden, then the record.
 
 ```bash
-forge script script/Deploy.s.sol --rpc-url "$SEPOLIA_RPC_URL" --account <account> --broadcast --verify --skip-simulation
+forge script script/Deploy.s.sol --rpc-url "$SEPOLIA_RPC_URL" --account <account> --broadcast --verify --skip-simulation --force
 pnpm record
 ```
 
 The blocks hold no comments: zsh, the default shell on macOS, does not take them at its prompt.
 
 A `forge script` that deployed and then failed to verify must not be run again as it is: it would deploy a second
-Garden. Add `--resume` to the same command, which verifies the one already there.
+Garden. Add `--resume` to the same command, which verifies the one already there. The record reads the receipts of
+every deployment, the failed ones included: write it against a node that keeps old receipts, as an archive endpoint
+does.
 
 ## 7. Before mainnet (not in Season 0)
 

@@ -15,6 +15,9 @@ import {Garden} from "../src/Garden.sol";
  *      On Sepolia it is sent with `--skip-simulation`, so that the gas comes from the node. Sepolia runs Glamsterdam,
  *      whose gas Forge 1.7.1 does not know: by its own simulation it gives the deployment 5.9 million gas of the 31.2
  *      million it takes there (SEASON0.md §6).
+ *      And with `--force`, so that every artifact is built again. Forge 1.7.1's cache does not count the remappings,
+ *      which solc writes into the metadata at the end of the bytecode: an artifact older than a change to
+ *      remappings.txt carries other metadata than the Garden this script deploys, and `--verify` finds no match.
  */
 contract Deploy is Script {
     uint256 internal constant SEPOLIA = 11155111;

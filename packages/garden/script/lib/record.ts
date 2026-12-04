@@ -1,16 +1,31 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { formatEther, getAddress, type Address, type Hex } from "viem";
+import {
+  formatEther,
+  getAddress,
+  TransactionNotFoundError,
+  TransactionReceiptNotFoundError,
+  type Address,
+  type Hex,
+  type Transaction,
+  type TransactionReceipt,
+} from "viem";
 import { formatDuration, PACKAGE_ROOT, type Connection } from "./chain.ts";
-import { gardenAbi, latestDeployment, readParams, type Deployment, type Params } from "./garden.ts";
+import { gardenAbi, latestDeployment, readParams, sentDeployments, type Deployment, type Params } from "./garden.ts";
 import { TEST_STACK_VERSIONS, type HostName } from "./hosts.ts";
 import type { RoundState, Step } from "./state.ts";
 
 /**
+ * The last line the command writes. Under it the record is written by hand, with what neither the chain nor the logs
+ * hold, such as what Etherscan answered, and the command keeps it when it writes the rest again.
+ */
+const BY_HAND = "<!-- Written by hand below this line. `pnpm --filter garden record` keeps it. -->";
+
+/**
  * Writes `docs/season0-deployment.md` (TASKS.md, T09): the Season 0 Garden, the Garden of the round, and what the
- * round did and checked. Everything in it comes from the chain, from Foundry's broadcast logs and from the round's
- * state, so it is written again rather than edited. A local round writes beside its state instead, never over the
- * record of Sepolia.
+ * round did and checked. Everything above `BY_HAND` comes from the chain, from Foundry's broadcast logs and from the
+ * round's state, so it is written again rather than edited. A local round writes beside its state instead, never over
+ * the record of Sepolia.
  */
 export async function writeRecord(
   connection: Connection,
@@ -22,13 +37,15 @@ export async function writeRecord(
     (connection.network === "sepolia"
       ? resolve(PACKAGE_ROOT, "../../docs/season0-deployment.md")
       : resolve(PACKAGE_ROOT, ".round/record-local.md"));
+  const byHand = handWritten(target);
   const abi = gardenAbi();
   const where = connection.network === "sepolia" ? "Sepolia" : "a local node";
   const lines: string[] = [
     `# Season 0 on ${where}`,
     "",
     "> Written by `pnpm --filter garden record` from the chain, Foundry's broadcast logs and the state of the scripted",
-    "> round (`packages/garden/script/round.ts`). Do not edit it by hand: run the command again.",
+    "> round (`packages/garden/script/round.ts`). Edit by hand only under the line at the end that says so; for the",
+    "> rest, run the command again.",
     "",
     "## Garden",
     "",
@@ -57,9 +74,24 @@ export async function writeRecord(
     lines.push(...(await round(connection, state, state.params)));
   }
 
+  lines.push("", BY_HAND);
+  if (byHand) lines.push("", byHand);
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, `${lines.join("\n")}\n`);
   return target;
+}
+
+/** What the record at `path` holds under `BY_HAND`, if anything. */
+function handWritten(path: string): string | undefined {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch {
+    return undefined;
+  }
+  const at = text.indexOf(BY_HAND);
+  const kept = at < 0 ? "" : text.slice(at + BY_HAND.length).trim();
+  return kept === "" ? undefined : kept;
 }
 
 async function round(connection: Connection, state: RoundState, params: Params): Promise<string[]> {
@@ -152,6 +184,59 @@ async function deployment(connection: Connection, garden: Deployment): Promise<s
     `| Address | ${address(connection, garden.address)} |`,
     `| Deployed | ${transaction(connection, garden.transaction)}, block ${garden.block}, ${date(block.timestamp)} |`,
     `| Deployer | ${address(connection, garden.deployer)} |`,
+    ...(await failedAttempts(connection, garden)),
+  ];
+}
+
+/**
+ * The other deployments with the same constructor arguments that Foundry sent, and that the chain reverted: attempts at
+ * the same Garden. A transaction that never made it into a block is left out. One that did needs its receipt, which
+ * a node that prunes them no longer has after a day or two: the record then stops, rather than leave the attempt out.
+ */
+async function failedAttempts(connection: Connection, garden: Deployment): Promise<string[]> {
+  const client = connection.publicClient;
+  const same = JSON.stringify(garden.arguments);
+  const failed: { block: bigint; row: string }[] = [];
+  for (const sent of sentDeployments(connection.chain.id)) {
+    if (sent.transaction === garden.transaction || JSON.stringify(sent.arguments) !== same) continue;
+    let mined: Transaction;
+    try {
+      mined = await client.getTransaction({ hash: sent.transaction });
+    } catch (error) {
+      if (error instanceof TransactionNotFoundError) continue;
+      throw error;
+    }
+    if (mined.blockNumber === null) continue;
+    let receipt: TransactionReceipt;
+    try {
+      receipt = await client.getTransactionReceipt({ hash: sent.transaction });
+    } catch (error) {
+      if (!(error instanceof TransactionReceiptNotFoundError)) throw error;
+      throw new Error(
+        `This node no longer has the receipt of ${sent.transaction}, mined in block ${mined.blockNumber}. ` +
+          "Write the record against a node that keeps old receipts, such as an archive endpoint.",
+        { cause: error },
+      );
+    }
+    if (receipt.status === "success") continue;
+    const block = await client.getBlock({ blockNumber: receipt.blockNumber });
+    failed.push({
+      block: receipt.blockNumber,
+      row:
+        `| ${transaction(connection, sent.transaction)} | ${receipt.blockNumber}, ${date(block.timestamp)} | ` +
+        `${group(mined.gas)} | ${group(receipt.gasUsed)} |`,
+    });
+  }
+  if (failed.length === 0) return [];
+  failed.sort((a, b) => (a.block < b.block ? -1 : a.block > b.block ? 1 : 0));
+  return [
+    "",
+    `${failed.length === 1 ? "One other deployment" : `${failed.length} other deployments`} with the same parameters` +
+      " failed on chain (see `SEASON0.md` §6):",
+    "",
+    "| Transaction | Block | Gas given | Gas used |",
+    "|---|---|---|---|",
+    ...failed.map((attempt) => attempt.row),
   ];
 }
 

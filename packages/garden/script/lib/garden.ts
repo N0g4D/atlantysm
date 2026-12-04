@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Abi, Address, Hex } from "viem";
 import { PACKAGE_ROOT, type Connection } from "./chain.ts";
@@ -27,6 +27,17 @@ export interface Deployment {
   transaction: Hex;
   block: bigint;
   deployer: Address;
+  /** The constructor's arguments, as Foundry writes them in its log. */
+  arguments: string[];
+}
+
+/** A transaction of Foundry's logs that creates a Garden. */
+interface LoggedCreation {
+  hash: Hex | null;
+  transactionType: string;
+  contractName: string;
+  contractAddress: Address;
+  arguments: string[] | null;
 }
 
 /** Garden's ABI, from the build: functions, events and the errors a revert is decoded with. */
@@ -46,7 +57,7 @@ export function gardenAbi(): Abi {
 export function latestDeployment(chainId: number, entry: "run" | "round"): Deployment | undefined {
   const log = resolve(PACKAGE_ROOT, `broadcast/Deploy.s.sol/${chainId}/${entry}-latest.json`);
   let broadcast: {
-    transactions: { hash: Hex; transactionType: string; contractName: string; contractAddress: Address }[];
+    transactions: LoggedCreation[];
     receipts: { transactionHash: Hex; blockNumber: Hex; from: Address; status: Hex }[];
   };
   try {
@@ -54,16 +65,44 @@ export function latestDeployment(chainId: number, entry: "run" | "round"): Deplo
   } catch {
     return undefined;
   }
-  const creation = broadcast.transactions.find((tx) => tx.transactionType === "CREATE" && tx.contractName === "Garden");
+  const creation = broadcast.transactions.find(isGardenCreation);
   const receipt = broadcast.receipts.find((r) => r.transactionHash === creation?.hash);
   // A broadcast that was interrupted has a transaction and no receipt: not a deployment to play on.
-  if (!creation || !receipt || BigInt(receipt.status) !== 1n) return undefined;
+  if (!creation?.hash || !receipt || BigInt(receipt.status) !== 1n) return undefined;
   return {
     address: creation.contractAddress,
     transaction: creation.hash,
     block: BigInt(receipt.blockNumber),
     deployer: receipt.from,
+    arguments: creation.arguments ?? [],
   };
+}
+
+/**
+ * Every deployment of Garden that Foundry sent on this chain, the failed ones included: besides the latest log of each
+ * function, Foundry keeps one log per run. A transaction that failed has no receipt there, so only the chain says what
+ * became of it.
+ */
+export function sentDeployments(chainId: number): { transaction: Hex; arguments: string[] }[] {
+  const folder = resolve(PACKAGE_ROOT, `broadcast/Deploy.s.sol/${chainId}`);
+  let names: string[];
+  try {
+    names = readdirSync(folder).filter((name) => name.endsWith(".json"));
+  } catch {
+    return [];
+  }
+  const sent = new Map<Hex, string[]>();
+  for (const name of names) {
+    const log = JSON.parse(readFileSync(resolve(folder, name), "utf8")) as { transactions: LoggedCreation[] };
+    for (const creation of log.transactions.filter(isGardenCreation)) {
+      if (creation.hash) sent.set(creation.hash, creation.arguments ?? []);
+    }
+  }
+  return [...sent].map(([transaction, args]) => ({ transaction, arguments: args }));
+}
+
+function isGardenCreation(tx: LoggedCreation): boolean {
+  return tx.transactionType === "CREATE" && tx.contractName === "Garden";
 }
 
 /** Reads the parameters of the Garden at `garden`, and fails if no contract is there. */
