@@ -528,7 +528,7 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
   - No `<StrictMode>`: `ZamaProvider` 3.9.0 disposes its SDK when React unmounts it, and in development StrictMode
     unmounts and mounts every component once. The SDK then never subscribes to the wallet again, and would keep a
     previous account's permits and decrypted values (§4).
-  - **The lockfile.** On its own, pnpm 9.1.0 changes 34 of its lines when the app is added. Whatever reaches the frozen
+  - **The lockfile.** On its own, pnpm 9.1.0 rewrites or removes 34 of its lines when the app is added. Whatever reaches the frozen
     MVP's wallet SDKs makes pnpm resolve their own `viem` again, and it now takes 2.58.8, which T09 brought in, where
     the MVP's install took 2.35.1. Wagmi reaches them, and so does the react SDK without it: pnpm links its optional
     `wagmi` peer to the one already in the workspace. T10's lockfile keeps every line that was there and adds the app's
@@ -564,18 +564,21 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
   season's pending result as counting only in the records once the deadline has passed.
 - **Reads** go through view functions. There is no indexer in Season 0.
 - **Garden's address** comes from `VITE_GARDEN_ADDRESS`, never from the code: a fix is a new deployment (§2), and
-  pointing the app at it changes a setting. `pnpm --filter app dev` takes Season 0's Garden from
-  `packages/app/.env.development`, as `docs/season0-deployment.md` records it. A build takes the address from its
-  environment, on Vercel from the project's settings (T16), and a page built without one says so instead of reading.
+  pointing the app at it changes a setting. For development, `packages/app/.env.example` holds Season 0's Garden, as
+  `docs/season0-deployment.md` records it: copy it to `.env`, which git ignores, as in `packages/contracts`. On Vercel
+  the variable is set in the project's settings (T16). A page built without it says so instead of reading.
   `VITE_SEPOLIA_RPC_URL` can replace the public endpoint of the SDK's Sepolia preset.
 - **Garden's ABI** comes from the build. `pnpm --filter app abi` writes it to `packages/app/src/garden/abi.ts` from
   `packages/garden/out`. It is committed, so that a build of the app needs no Foundry, and the package's test fails
   while the file and the build differ.
 - **Gas.** No transaction carries a gas limit: the wallet asks its node, which prices Glamsterdam (§6). On Sepolia a
   `forge` takes 1.77 million gas and a `joinLobby` 2.17 million.
-- **The wallet** is the browser's own, through wagmi's injected connector. The button to connect stays while wagmi
-  restores a connection on load: wagmi 2 waits on the wallet's `eth_accounts` with no timeout, and MetaMask can leave the
-  first request of a page unanswered while its background wakes up.
+- **The wallet** is the browser's own, `window.ethereum`, through wagmi's injected connector.
+  - wagmi 2 restores a saved connection by waiting on each wallet's `eth_accounts`, with no timeout. In T10's browser,
+    an extension announced a provider over EIP-6963 that never answers, and the restore never ended. So wagmi does not
+    look for announced wallets (`multiInjectedProviderDiscovery: false`), unlike the example.
+  - Only a connection the wallet has confirmed counts (`status` is `connected`). During the restore wagmi 2 already
+    reports the saved address as connected, so the page offers the button until the wallet answers.
 - **Headers.** Vercel serves the app with the COOP and COEP headers that let the FHE backend run multithreaded.
   Check that the wallet connectors still work with them before keeping them.
 

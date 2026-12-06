@@ -14,7 +14,7 @@ export const gardenProblem: string | undefined =
   gardenAddress !== undefined
     ? undefined
     : rawGarden === ""
-      ? "Manca l'indirizzo del Garden: l'app lo legge da VITE_GARDEN_ADDRESS."
+      ? "Manca l'indirizzo del Garden: l'app lo legge da VITE_GARDEN_ADDRESS (vedi packages/app/.env.example)."
       : `VITE_GARDEN_ADDRESS non è un indirizzo valido: ${rawGarden}`;
 
 /** The Sepolia endpoint the app reads from, when one is set. Unset, the app uses the public one of Zama's preset. */

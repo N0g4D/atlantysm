@@ -7,7 +7,7 @@ export function App() {
     <main className="app">
       <header>
         <h1>Atlantysm</h1>
-        <p className="tagline">Season 0 · cristalli confidenziali su Sepolia</p>
+        <p className="tagline">Cristalli confidenziali su Sepolia</p>
       </header>
       <Wallet />
       <Season />

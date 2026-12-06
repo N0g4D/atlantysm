@@ -37,8 +37,9 @@ export function Season() {
           </button>
         </>
       ) : (
+        // Season 0 is the testnet period, and its seasons last a few days each (RULES.md §11): say which is which.
         <p className="season">
-          Stagione in corso: <strong>{season.data.toString()}</strong>
+          Stagione <strong>{season.data.toString()}</strong> di Season 0, in corso
         </p>
       )}
       <p className="garden">

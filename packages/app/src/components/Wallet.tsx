@@ -6,17 +6,17 @@ import { describeError, isRejection, shortAddress } from "../format";
  * The wallet, in the three states of the `react-wagmi` example: not connected, connected to another chain, connected
  * to Sepolia. wagmi keeps the connection and restores it when the page loads again.
  *
- * The button stays until the wallet is connected, even while wagmi restores a connection on load. wagmi 2 waits on
- * the wallet's `eth_accounts` without a timeout, and MetaMask can leave the first request of a page unanswered while
- * its background wakes up: a page that waited for the restore would then show no button at all.
+ * Only a connection the wallet has confirmed counts, so the page offers the button while wagmi restores a saved one.
+ * During the restore wagmi 2 already reports the saved address as connected (`isConnected` is `!!address` while
+ * reconnecting), and it waits on the wallet's `eth_accounts` with no timeout. A wallet that never answers would leave
+ * the page showing an account nobody confirmed, and a disconnect button for a connector that is not there.
  */
 export function Wallet() {
-  const { address, chainId, isConnected } = useAccount();
+  const { address, chainId, status } = useAccount();
   const { connect, isPending: connecting, error: connectError } = useConnect();
-  const { disconnect } = useDisconnect();
   const { switchChain, isPending: switching, error: switchError } = useSwitchChain();
 
-  if (!isConnected || address === undefined) {
+  if (status !== "connected" || address === undefined) {
     return (
       <section className="panel">
         <button type="button" onClick={() => connect({ connector: injected() })} disabled={connecting}>
@@ -37,7 +37,7 @@ export function Wallet() {
           {switching ? "Cambio di rete…" : `Passa a ${sepolia.name}`}
         </button>
         {switchError && <p role="alert">{switchProblem(switchError)}</p>}
-        <DisconnectButton onDisconnect={() => disconnect()} />
+        <Disconnect />
       </section>
     );
   }
@@ -45,18 +45,22 @@ export function Wallet() {
   return (
     <section className="panel">
       <p>
-        Collegato su {sepolia.name}: <code title={address}>{shortAddress(address)}</code>
+        Collegato a {sepolia.name}: <code title={address}>{shortAddress(address)}</code>
       </p>
-      <DisconnectButton onDisconnect={() => disconnect()} />
+      <Disconnect />
     </section>
   );
 }
 
-function DisconnectButton({ onDisconnect }: { onDisconnect: () => void }) {
+function Disconnect() {
+  const { disconnect, error } = useDisconnect();
   return (
-    <button type="button" className="secondary" onClick={onDisconnect}>
-      Scollega
-    </button>
+    <>
+      <button type="button" className="secondary" onClick={() => disconnect()}>
+        Scollega
+      </button>
+      {error && <p role="alert">Scollegamento non riuscito: {describeError(error)}</p>}
+    </>
   );
 }
 
