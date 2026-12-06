@@ -63,7 +63,7 @@ run a whole season only from 10 December. The app goes live the evening before, 
 MANA first. One task a day: T10 on 4 December, T11 approved on 5 December, T12 to T14 from 6 to 8 December, T15 and
 T16 on 9 December.
 
-- [ ] **T10 · Scaffold `packages/app`.** From the `react-wagmi` example of `@zama-fhe/react-sdk` at the installed
+- [x] **T10 · Scaffold `packages/app`.** From the `react-wagmi` example of `@zama-fhe/react-sdk` at the installed
   version, on Sepolia, with the Garden ABI taken from the build.
 - [ ] **T11 · Visual identity.** Before any page is built: a direction derived from the banner (the white garden, the
   monolith, the small white tables) and the three elements. Palette, type, how a crystal and the Monolith look, on

@@ -31,7 +31,7 @@ and memory is not a source.
 
 ## Commands
 
-Node 24, pnpm 9, Foundry 1.7.1. The `app` scripts appear with T10.
+Node 24, pnpm 9, Foundry 1.7.1. The app's test reads Garden's build, so it runs after `pnpm --filter garden build`.
 
 ```bash
 pnpm install
@@ -39,6 +39,7 @@ pnpm --filter garden build
 pnpm --filter garden test
 pnpm --filter app dev
 pnpm --filter app build
+pnpm --filter app test
 ```
 
 ## How to work
