@@ -84,6 +84,8 @@ async function waitFor<T>(what: string, probe: () => Promise<T | undefined | nul
       if (value) return value;
       last = value;
     } catch (error) {
+      if (error instanceof Error && error.message.startsWith("the node's launcher stopped")) throw error;
+      if (error instanceof Error && error.message.startsWith("Chrome")) throw error;
       last = error instanceof Error ? error.message : error;
     }
     if (Date.now() > end) throw new Error(`timed out waiting for ${what} (last: ${String(last).slice(0, 300)})`);
@@ -101,7 +103,16 @@ async function startNode(work: string): Promise<{ rpcUrl: string; env: Record<st
     stdio: ["ignore", "inherit", "inherit"],
   });
   children.push(node);
-  await waitFor("the local node", async () => existsSync(envFile), 5 * 60_000);
+  let exited: number | null | undefined;
+  node.once("exit", (code) => (exited = code));
+  await waitFor(
+    "the local node",
+    async () => {
+      if (exited !== undefined) throw new Error(`the node's launcher stopped (exit code ${exited})`);
+      return existsSync(envFile) && readFileSync(envFile, "utf8").includes("VITE_GARDEN_ADDRESS=");
+    },
+    5 * 60_000,
+  );
   const env = Object.fromEntries(
     readFileSync(envFile, "utf8")
       .split("\n")
@@ -133,6 +144,7 @@ interface Socket {
   send(data: string): void;
   close(): void;
   onopen: (() => void) | null;
+  onclose: (() => void) | null;
   onerror: ((event: unknown) => void) | null;
   onmessage: ((event: { data: unknown }) => void) | null;
 }
@@ -144,7 +156,18 @@ class Page {
   private pending = new Map<number, { done: (value: unknown) => void; fail: (error: Error) => void }>();
   readonly errors: string[] = [];
 
+  private broken: Error | undefined;
+
   private constructor(private socket: Socket) {
+    // A crashed renderer or a closed socket answers nothing: everything waiting fails at once, so that the test reports
+    // where it was and the cleanup runs, rather than hanging until CI's limit.
+    const breakAll = (why: string) => {
+      this.broken = new Error(`Chrome: ${why}`);
+      for (const { fail } of this.pending.values()) fail(this.broken);
+      this.pending.clear();
+    };
+    socket.onclose = () => breakAll("the DevTools socket closed");
+    socket.onerror = () => breakAll("the DevTools socket failed");
     socket.onmessage = (event) => {
       const message = JSON.parse(String(event.data));
       const waiting = message.id !== undefined ? this.pending.get(message.id) : undefined;
@@ -157,6 +180,8 @@ class Page {
           (arg: { value?: unknown; description?: string }) => arg.value ?? arg.description,
         );
         this.errors.push(`console ${message.params.type}: ${text.join(" ").slice(0, 300)}`);
+      } else if (message.method === "Inspector.targetCrashed" || message.method === "Inspector.detached") {
+        breakAll(message.method);
       } else if (message.method === "Runtime.exceptionThrown") {
         const details = message.params.exceptionDetails;
         this.errors.push(`exception: ${(details.exception?.description ?? details.text).slice(0, 300)}`);
@@ -192,13 +217,31 @@ class Page {
     const page = new Page(socket);
     await page.send("Runtime.enable");
     await page.send("Page.enable");
+    await page.send("Inspector.enable");
     return page;
   }
 
   send(method: string, params: object = {}): Promise<any> {
+    if (this.broken) return Promise.reject(this.broken);
     const id = ++this.next;
     this.socket.send(JSON.stringify({ id, method, params }));
-    return new Promise((done, fail) => this.pending.set(id, { done, fail }));
+    return new Promise((done, fail) => {
+      // No call to the browser takes a minute; one that does has hung.
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        fail(new Error(`Chrome: no answer to ${method} in 60 s`));
+      }, 60_000);
+      this.pending.set(id, {
+        done: (value) => {
+          clearTimeout(timer);
+          done(value);
+        },
+        fail: (error) => {
+          clearTimeout(timer);
+          fail(error);
+        },
+      });
+    });
   }
 
   async eval<T = any>(expression: string): Promise<T> {
@@ -271,6 +314,22 @@ async function play(page: Page, app: string, rpcUrl: string, garden: Address): P
     encodeFunctionData({ abi: gardenAbi, functionName, args } as Parameters<typeof encodeFunctionData>[0]);
   const signatures = () => page.eval<number>("window.__t.signatures()");
   const cardText = (n: number) => page.eval<string>(`window.__t.cardText(${n})`);
+  // The transactions the page sent since it last loaded (the wallet's log starts again on every load): how many, and
+  // that none carried a gas limit. The wallet fills one in only when the page sent none.
+  const gasless = async (expected: number, what: string) => {
+    const sent =
+      await page.eval<{ params: [{ gas?: string }]; ok?: boolean; filledGas?: unknown }[]>("window.__t.sends()");
+    const none = sent.every((tx) => tx.params[0].gas === undefined && (tx.ok === false || tx.filledGas !== undefined));
+    check(sent.length === expected && none, `${what}: ${expected} transactions, none with a gas limit`, sent.length);
+  };
+  // A sealed card stays sealed: nothing decrypts it by itself, even when a permit would need no signature. The quiet
+  // re-read of new handles takes well under a second on the local stack.
+  const staysSealed = async (n: number, what: string) => {
+    await sleep(3_000);
+    const text = await cardText(n);
+    const offered = await page.eval<boolean>(`!!window.__t.button("Decifra", window.__t.card(${n}))`);
+    check(text?.includes("Velato") && !/Fuoco|Terra|Acqua|di 10/.test(text) && offered, what);
+  };
 
   // 1. The home: the sentence that previous owners keep the element, and the places that lead to the page.
   await page.load(`${app}/`);
@@ -314,11 +373,9 @@ async function play(page: Page, app: string, rpcUrl: string, garden: Address): P
   );
   await page.until("the forged notice", "window.__t.text().includes('Il cristallo n. 1 è nato')");
   await sleep(1_500);
-  const sends =
-    await page.eval<{ params: [{ gas?: string; value?: string }]; filledGas?: unknown }[]>("window.__t.sends()");
-  check(sends.length === 1, "a double click on Forgia sends one transaction", sends.length);
-  check(sends[0]?.params[0].gas === undefined && sends[0]?.filledGas, "the page sends no gas limit");
-  check(BigInt(sends[0]?.params[0].value ?? 0) === 10n ** 16n, "the value is CHARGE()");
+  await gasless(1, "a double click on Forgia");
+  const forged = await page.eval<{ params: [{ value?: string }] }[]>("window.__t.sends()");
+  check(BigInt(forged[0]?.params[0].value ?? 0) === 10n ** 16n, "the value is CHARGE()");
   const sealed = await cardText(1);
   check(
     sealed.includes("Velato") && sealed.includes("cifrato") && !/Fuoco|Terra|Acqua/.test(sealed),
@@ -360,12 +417,14 @@ async function play(page: Page, app: string, rpcUrl: string, garden: Address): P
     "a rise without MANA is refused",
   );
   check((await signatures()) === 1, "reading the new values needs no new signature");
+  await gasless(2, "a forge and a refused rise");
 
   // 6. Twelve hours later, a reload: sealed again, and the kept permit spares a signature.
   await warp(12 * 3600);
   await page.load(`${app}/cristalli`);
   await page.until("card 1 after the reload", "window.__t.cardText(1)?.includes('Velato')");
-  check((await signatures()) === 0, "nothing is decrypted when the page loads");
+  await staysSealed(1, "after a reload nothing is decrypted, although the kept permit would allow it");
+  check((await signatures()) === 0, "and the wallet was asked for nothing");
   await page.eval("window.__t.clickIn(1, 'Decifra')");
   await page.until("card 1 decrypted again", "window.__t.cardText(1).includes('di 10')");
   check((await signatures()) === 0, "the permit kept by the SDK covers it: no signature");
@@ -382,6 +441,7 @@ async function play(page: Page, app: string, rpcUrl: string, garden: Address): P
   await page.eval("window.__t.clickIn(1, 'Resta')");
   await page.until("the hold", "window.__t.cardText(1).includes('Pausa')", 60_000);
   check((await cardText(1)).includes("Pausa: il cristallo resta al livello 2, senza spendere MANA."), "a hold");
+  await gasless(2, "a rise and a hold");
 
   // 8. New handles from elsewhere (a lobby takes the stake from the MANA) are read again quietly.
   const before = await signatures();
@@ -429,6 +489,7 @@ async function play(page: Page, app: string, rpcUrl: string, garden: Address): P
   check(!/Fuoco|Terra|Acqua|2 di 10/.test(await page.eval("window.__t.text()")), "on another chain nothing shows");
   await page.eval("window.__mockWallet.setChain('0x7a69')");
   await page.until("card 1 sealed again", "window.__t.cardText(1)?.includes('Velato')");
+  await staysSealed(1, "back on the chain nothing is decrypted, although the permit is still there");
   const beforeChain = await signatures();
   await page.eval("window.__t.clickIn(1, 'Decifra')");
   await page.until("card 1 decrypted after the chain", "window.__t.cardText(1).includes('2 di 10')");
@@ -463,6 +524,7 @@ async function play(page: Page, app: string, rpcUrl: string, garden: Address): P
     "!window.__t.card(2) && window.__t.text().includes('Il cristallo n. 2 è andato in frantumi: la carica, 0,01 ETH, è tornata a te.')",
   );
   check(await page.eval("document.activeElement?.id === 'elenco'"), "after a shatter the focus is on the list's title");
+  await gasless(5, "a rise, a hold, a forge and two shatters, one refused");
   await warp(24 * 3600 + 60);
   await sendAs(A, lobby("cancelLobby", [1n]));
   await page.load(`${app}/cristalli`);
@@ -473,6 +535,7 @@ async function play(page: Page, app: string, rpcUrl: string, garden: Address): P
   await page.eval("window.__t.clickIn(1, 'Frantuma')");
   await page.eval("window.__t.clickIn(1, 'Frantuma')");
   await page.until("every crystal shattered", "window.__t.text().includes('Non hai ancora cristalli')");
+  await gasless(1, "the last shatter");
   check(BigInt(await rpc("eth_getBalance", [garden, "latest"])) === 0n, "both charges came back: Garden holds no ETH");
 
   // 13. Nothing decrypted reached the disk.

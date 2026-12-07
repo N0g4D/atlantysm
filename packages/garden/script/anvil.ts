@@ -17,7 +17,7 @@
  * production"). No key of anyone's is involved: Forge signs with anvil's unlocked account, and a wallet that plays
  * here needs one of anvil's published test accounts.
  */
-import { rmSync, writeFileSync } from "node:fs";
+import { renameSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import {
@@ -69,8 +69,9 @@ async function main(): Promise<void> {
   // The SDK's preset for a local node carries the gateway settings of an older stack; this protocol generation's
   // cleartext stack signs for the ones its package exports (script/lib/chain.ts). The app takes them from here, since
   // it does not depend on that package.
+  // Written aside and moved into place, so that a script waiting for the file never reads it half written.
   writeFileSync(
-    envFile,
+    `${envFile}.part`,
     [
       "# Written by `pnpm --filter garden anvil`, and removed when it stops. Vite reads it in the `anvil` mode only:",
       "#   pnpm --filter app dev --mode anvil",
@@ -82,6 +83,7 @@ async function main(): Promise<void> {
       "",
     ].join("\n"),
   );
+  renameSync(`${envFile}.part`, envFile);
 
   console.log(`\nSeason 0's Garden at ${garden.address}, on ${node.rpcUrl} (chain ${anvil.id}).`);
   console.log(`The app's settings are in ${envFile}. Start the app with:\n\n  pnpm --filter app dev --mode anvil\n`);

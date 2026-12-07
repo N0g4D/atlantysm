@@ -63,5 +63,6 @@ jobs:
       # included. The runner's own Chrome, Foundry's anvil, and Garden's build from the steps above.
       - name: App end to end on anvil
         run: pnpm --filter app e2e
+        timeout-minutes: 10
         env:
           CHROME_PATH: /usr/bin/google-chrome

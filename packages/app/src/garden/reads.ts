@@ -194,9 +194,13 @@ export function useCrystal(tokenId: bigint) {
 export function useListUpdates() {
   const queryClient = useQueryClient();
   const set = async (owner: Address, change: (ids: bigint[]) => bigint[]) => {
+    const queryKey = gardenKeys.crystals(owner);
     // A read of the list already under way would land after this write, with the list as it was before the receipt.
-    await queryClient.cancelQueries({ queryKey: gardenKeys.crystals(owner), exact: true });
-    queryClient.setQueryData<bigint[]>(gardenKeys.crystals(owner), (ids) => (ids ? change(ids) : ids));
+    await queryClient.cancelQueries({ queryKey, exact: true });
+    queryClient.setQueryData<bigint[]>(queryKey, (ids) => (ids ? change(ids) : ids));
+    // Then read it again, now from the receipt's block on: the cancelled read is not resumed by itself, and a list not
+    // read yet has nothing to write into.
+    void queryClient.invalidateQueries({ queryKey, exact: true });
   };
   return {
     forged: (owner: Address, tokenId: bigint, block: bigint) => {
@@ -221,6 +225,9 @@ export function useListUpdates() {
 export function useRefreshCrystal() {
   const config = useConfig();
   const queryClient = useQueryClient();
-  return (tokenId: bigint): Promise<CrystalState> =>
-    queryClient.fetchQuery({ ...crystalQuery(config, tokenId), staleTime: 0 });
+  return async (tokenId: bigint): Promise<CrystalState> => {
+    // A read already under way may have started before the latest floor, and `fetchQuery` would hand back its answer.
+    await queryClient.cancelQueries({ queryKey: gardenKeys.crystal(tokenId), exact: true });
+    return queryClient.fetchQuery({ ...crystalQuery(config, tokenId), staleTime: 0 });
+  };
 }

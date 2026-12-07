@@ -601,8 +601,9 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
     a receipt changed (the list, a forged or attuned crystal) is made at the endpoint's head once that head has reached
     the receipt's block, and asked again until it has (`src/garden/reads.ts`). A node behind would still show a new
     crystal as missing, or an attuned one with its old handles, which decrypt to the old values.
-  - After an attunement the card reads the crystal until its handles change (the endpoint may answer from a node a
-    block behind), then decrypts the new level and MANA. A decryption the relayer cannot answer yet
+  - After an attunement the card reads the crystal from the receipt's block on, then decrypts the new level and MANA.
+    Should the read still give the old handles, the card says so, keeps the Santuario disabled, and takes the new
+    values from its next read, within a minute. A decryption the relayer cannot answer yet
     (`not_ready_for_decryption`, `not_allowed_on_host_acl`, a 503) is asked again after 5 to 30 seconds, six times,
     with the wait on the page. A refused signature, another chain or a disconnected wallet are never retried.
   - Only the owner learns what an attunement did, from the level before and after: a rise, a rise refused for lack of
