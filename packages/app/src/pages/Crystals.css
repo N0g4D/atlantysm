@@ -1,0 +1,61 @@
+/* ── The page ─────────────────────────────────────────────────────────────────────────────────────────────── */
+
+/* The forge, then the crystals. */
+.crystals-layout {
+  display: grid;
+  gap: var(--space-section);
+  margin-top: var(--space-5);
+}
+
+.connect-card {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-4);
+  max-width: var(--measure);
+}
+
+.empty-card {
+  color: var(--color-ink-soft);
+}
+
+/* ── The crystals ─────────────────────────────────────────────────────────────────────────────────────────── */
+
+.my-crystals {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.my-crystals__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-4);
+}
+
+.my-crystals__about {
+  max-width: var(--measure);
+  font-size: var(--text-sm);
+}
+
+/* Each card as tall as what it holds: a sealed crystal has less to say than one in the Santuario. */
+.crystal-list {
+  display: grid;
+  align-items: start;
+  gap: var(--space-4);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 44rem) {
+  .crystal-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-5);
+  }
+}
+
+@media (min-width: 72rem) {
+  .crystal-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

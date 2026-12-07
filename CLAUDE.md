@@ -33,12 +33,16 @@ and memory is not a source.
 ## Commands
 
 Node 24, pnpm 9, Foundry 1.7.1. The app's test reads Garden's build, so it runs after `pnpm --filter garden build`.
+`pnpm --filter garden anvil` serves a Garden on a local node until it is stopped, for `pnpm --filter app dev --mode
+anvil` (`SEASON0.md` §4).
 
 ```bash
 pnpm install
 pnpm --filter garden build
 pnpm --filter garden test
 pnpm --filter app dev
+pnpm --filter garden anvil
+pnpm --filter app dev --mode anvil
 pnpm --filter app build
 pnpm --filter app test
 ```

@@ -4,8 +4,8 @@
 }
 
 /*
- * One row: the wordmark, then the world and the wallet at the end. What the wallet has to say wraps onto a row of its
- * own (`.wallet-notice`).
+ * One row: the wordmark and the places, then the world and the wallet at the end. What the wallet has to say wraps onto
+ * a row of its own (`.wallet-notice`).
  */
 .site-header__inner {
   display: flex;
@@ -20,7 +20,6 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-3);
-  margin-right: auto;
   color: var(--color-ink);
   text-decoration: none;
 }
@@ -40,6 +39,46 @@
   letter-spacing: 0.16em;
   line-height: 1;
   text-transform: uppercase;
+}
+
+/*
+ * The places, right after the wordmark; the world and the wallet keep to the end of the row. A link is ink on paper,
+ * and the page in view is underlined with the line, so that it does not rely on colour alone.
+ */
+.site-nav {
+  margin-right: auto;
+}
+
+.site-nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.site-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding-inline: var(--space-1);
+  color: var(--color-ink-soft);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  text-decoration: none;
+}
+
+.site-nav a:hover {
+  color: var(--color-ink);
+}
+
+.site-nav a[aria-current="page"] {
+  color: var(--color-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--color-line);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.45em;
 }
 
 .site-header__world {
@@ -90,10 +129,28 @@
   font-size: var(--text-sm);
 }
 
-/* On a phone the world is said again under the Monolith, so the header keeps only the wordmark and the wallet. */
+/*
+ * On a phone the world is said again under the Monolith. The header keeps the wordmark and the wallet on its first row,
+ * and the places on a row of their own below, before anything the wallet has to say.
+ */
 @media (max-width: 40rem) {
   .site-header__world {
     display: none;
+  }
+
+  .wordmark {
+    margin-right: auto;
+  }
+
+  .site-nav {
+    order: 1;
+    flex-basis: 100%;
+    margin-right: 0;
+    margin-top: calc(-1 * var(--space-2));
+  }
+
+  .wallet-notice {
+    order: 2;
   }
 
   .wordmark__name {

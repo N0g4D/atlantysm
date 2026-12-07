@@ -1,0 +1,24 @@
+/* Always in the page, empty or not: a screen reader announces only what arrives in a region it already knows. */
+.notices {
+  display: grid;
+  gap: var(--space-2);
+}
+
+/* A done thing, on the garden's glass: no colour of its own, since colour means energy (DESIGN.md §1). */
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-md);
+  background: var(--color-glass);
+  font-weight: var(--weight-semibold);
+}
+
+.notice__dismiss {
+  min-height: 2.25rem;
+  padding-inline: var(--space-4);
+}

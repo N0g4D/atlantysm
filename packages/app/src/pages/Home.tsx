@@ -3,13 +3,15 @@ import { ElementTag } from "../components/ElementTag";
 import { Monolith } from "../components/Monolith";
 import { Season } from "../components/Season";
 import { ELEMENTS, ELEMENT_NAMES, beatenBy, beats } from "../elements";
+import { Link, PATHS, type Path } from "../router";
 import "./Home.css";
 
 /**
  * The home view: the Monolith (SEASON0.md §4). It introduces the garden, its three elements and its four places,
  * in the words of RULES.md, and shows the season in progress. T15 fills it with the rest of the world's state.
  *
- * The four places are not links yet: each becomes one when its page exists (T12 to T15).
+ * Each of the four places becomes a link when its page exists: La Forgia and the Santuario lead to the player's
+ * crystals (T12, T13); L'Arena and the Classifica follow with T14 and T15.
  */
 export function Home() {
   return (
@@ -18,7 +20,7 @@ export function Home() {
         <div className="page hero__inner">
           <div className="hero__text">
             <p className="eyebrow">L'Ethereum degli alchimisti</p>
-            <h1 id="monolito" className="hero__title">
+            <h1 id="monolito" className="hero__title" tabIndex={-1}>
               Il Monolito
             </h1>
             <p className="lead">
@@ -27,8 +29,8 @@ export function Home() {
             </p>
             <p>
               Gli alchimisti spendono il MANA per rafforzare i cristalli nel Santuario e lo mettono in palio nell'Arena.
-              Il giardino tiene il punteggio; che cosa sia davvero ogni cristallo resta un segreto tra il cristallo e chi
-              lo possiede.
+              Il giardino tiene il punteggio; il livello e il MANA di un cristallo li legge solo chi lo possiede,
+              l'elemento anche chi lo ha posseduto.
             </p>
             <dl className="stats">
               <Season />
@@ -55,7 +57,7 @@ export function Home() {
         <ul className="elements" role="list">
           {ELEMENTS.map((element) => (
             <li key={element} className={`card element-card element-card--${element}`}>
-              <div className="element-card__stage">
+              <div className={`element-card__stage crystal-stage crystal-stage--${element}`}>
                 <Crystal kind={element} size={112} />
               </div>
               <h3 className="element-card__name">
@@ -75,7 +77,7 @@ export function Home() {
         </p>
 
         <div className="card element-card element-card--sealed">
-          <div className="element-card__stage">
+          <div className="element-card__stage crystal-stage crystal-stage--sealed">
             <Crystal kind="sealed" size={112} />
           </div>
           <h3>Velato</h3>
@@ -98,7 +100,7 @@ export function Home() {
               <p className="place__number" aria-hidden="true">
                 {ROMAN[index]}
               </p>
-              <h3>{place.name}</h3>
+              <h3>{place.to ? <Link to={place.to}>{place.name}</Link> : place.name}</h3>
               <p className="muted">{place.text}</p>
             </li>
           ))}
@@ -109,13 +111,15 @@ export function Home() {
 }
 
 /** In the order a player meets them: a crystal is forged, raised, brought to duel, and ranked. */
-const PLACES = [
+const PLACES: readonly { name: string; text: string; to?: Path }[] = [
   {
     name: "La Forgia",
+    to: PATHS.crystals,
     text: "Forgia un cristallo pagando la carica, uguale per tutti. Quando lo frantumi, la carica torna a te.",
   },
   {
     name: "Santuario",
+    to: PATHS.crystals,
     text: "Spendi MANA per far salire di livello i tuoi cristalli: da fuori, una salita non si distingue da una pausa.",
   },
   {
@@ -126,6 +130,6 @@ const PLACES = [
     name: "Classifica",
     text: "Le vittorie nell'Arena fanno la classifica della stagione. Alla chiusura, i primi tre si dividono il centro.",
   },
-] as const;
+];
 
 const ROMAN = ["I", "II", "III", "IV"] as const;

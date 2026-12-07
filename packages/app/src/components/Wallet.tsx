@@ -1,6 +1,15 @@
 import { injected, useAccount, useConnect, useDisconnect, useSwitchChain } from "wagmi";
-import { sepolia } from "../chain";
+import { appChain } from "../chain";
 import { describeError, isRejection, shortAddress } from "../format";
+
+/**
+ * Connects the browser's wallet through the injected connector: the header's button, and a page's own when it has
+ * nothing to show without a wallet. Each caller shows its own error, with `connectProblem`.
+ */
+export function useConnectWallet() {
+  const { connect, isPending, error } = useConnect();
+  return { connect: () => connect({ connector: injected() }), connecting: isPending, error };
+}
 
 /**
  * The wallet, in the three states of the `react-wagmi` example: not connected, connected to another chain, connected
@@ -16,7 +25,7 @@ import { describeError, isRejection, shortAddress } from "../format";
  */
 export function Wallet() {
   const { address, chainId, status } = useAccount();
-  const { connect, isPending: connecting, error: connectError } = useConnect();
+  const { connect, connecting, error: connectError } = useConnectWallet();
   const { switchChain, isPending: switching, error: switchError } = useSwitchChain();
   const { disconnect, error: disconnectError } = useDisconnect();
 
@@ -24,7 +33,7 @@ export function Wallet() {
     return (
       <>
         <div className="wallet">
-          <button type="button" onClick={() => connect({ connector: injected() })} disabled={connecting}>
+          <button type="button" onClick={connect} disabled={connecting}>
             {connecting ? "Collegamento…" : "Collega il wallet"}
           </button>
         </div>
@@ -46,18 +55,18 @@ export function Wallet() {
     <p role="alert">Scollegamento non riuscito: {describeError(disconnectError)}</p>
   );
 
-  if (chainId !== sepolia.id) {
+  if (chainId !== appChain.id) {
     return (
       <>
         <div className="wallet">
-          <button type="button" onClick={() => switchChain({ chainId: sepolia.id })} disabled={switching}>
-            {switching ? "Cambio di rete…" : `Passa a ${sepolia.name}`}
+          <button type="button" onClick={() => switchChain({ chainId: appChain.id })} disabled={switching}>
+            {switching ? "Cambio di rete…" : `Passa a ${appChain.name}`}
           </button>
           {disconnectButton}
         </div>
         <div className="wallet-notice">
           <p>
-            Il wallet è su un'altra rete (chain ID {chainId}). Atlantysm Season 0 si gioca su {sepolia.name}.
+            Il wallet è su un'altra rete (chain ID {chainId}). Atlantysm Season 0 si gioca su {appChain.name}.
           </p>
           {switchError && <p role="alert">{switchProblem(switchError)}</p>}
           {disconnectProblem}
@@ -70,7 +79,7 @@ export function Wallet() {
     <>
       <div className="wallet">
         <p className="wallet__account" title={address}>
-          <span className="visually-hidden">Collegato a {sepolia.name}: </span>
+          <span className="visually-hidden">Collegato a {appChain.name}: </span>
           <code>{shortAddress(address)}</code>
         </p>
         {disconnectButton}
@@ -80,7 +89,7 @@ export function Wallet() {
   );
 }
 
-function connectProblem(error: Error): string {
+export function connectProblem(error: Error): string {
   // The injected connector throws ProviderNotFoundError when the browser has no wallet at all.
   if (error.name === "ProviderNotFoundError") {
     return "Nessun wallet nel browser: installane uno, come MetaMask o Rabby, e ricarica la pagina.";
@@ -91,5 +100,5 @@ function connectProblem(error: Error): string {
 
 function switchProblem(error: Error): string {
   if (isRejection(error)) return "Cambio di rete rifiutato nel wallet.";
-  return `Il wallet non è passato a ${sepolia.name} (${describeError(error)}). Puoi cambiare rete dal wallet.`;
+  return `Il wallet non è passato a ${appChain.name} (${describeError(error)}). Puoi cambiare rete dal wallet.`;
 }
