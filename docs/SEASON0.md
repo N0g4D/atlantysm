@@ -9,7 +9,7 @@
 |---|---|
 | `packages/garden` | Foundry project. `Garden.sol` implements every rule of `RULES.md` and holds every encrypted value. |
 | `packages/garden/script` | `Deploy.s.sol` deploys Garden. `round.ts` plays the scripted round of T09 on Sepolia, and `local.ts` plays it on a local node (§6). The keeper (T17) will publish duels and close seasons from here. A result counts for its season only if published within `SEASON_CLOSE_DELAY` of the season's end, so the keeper publishes a season's duels before then. |
-| `packages/app` | The React client: Vite, wagmi, viem and Zama's React SDK. UI copy is Italian. |
+| `packages/app` | The React client: Vite, wagmi, viem and Zama's React SDK. UI copy is Italian. It takes Garden's ABI from the build and Garden's address from the environment (§4). |
 | `packages/contracts`, `packages/client` | The MUD MVP. Frozen: no new work, and not deployed for Season 0. Its notes (`docs/architecture.md`, `docs/tasks/`, `deploy_instructions.md`) describe the MVP only. |
 
 **Why Season 0 leaves MUD.** In FHEVM, access to an encrypted value is granted to a contract address. A MUD
@@ -511,9 +511,30 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
     second TypeScript in the workspace becomes the peer that pnpm gives the frozen MVP's dependencies.
   - `@fhevm/host-contracts-cleartext` ^0.13.0 is Zama's cleartext stack for a node (§6). The stack that `@fhevm/forge`
     deploys for the tests calls Forge's cheatcodes, so it runs only inside a Forge test. Both are generation 0.13.
-- **Client:** `@zama-fhe/sdk` and `@zama-fhe/react-sdk` ^3.8.0. Never import `@fhevm/sdk` (the SDK's internal
-  backend) or `@zama-fhe/relayer-sdk` (deprecated). Start from the official `react-wagmi` example at the
-  installed version's tag.
+- **Client:** `packages/app`, started in T10 from the official `react-wagmi` example at `v3.9.0`, the tag of the SDK
+  the scripts install. Never import `@fhevm/sdk` (the SDK's internal backend) or `@zama-fhe/relayer-sdk`
+  (deprecated).
+  - `@zama-fhe/sdk` and `@zama-fhe/react-sdk` are pinned together at 3.9.0. The react SDK asks for its own version of
+    the SDK (3.9.2 asks for ^3.9.2), so the two move together, and the scripts with them.
+  - The example is a Next.js 16 app on React 19, wagmi 3 and TypeScript 7.0.2. The app keeps Vite (§1) and the versions
+    the lockfile already holds: React 18.3.1, wagmi 2.16.5, TanStack Query 5.101.4, Vite 4.5.14, viem 2.58.8 as in the
+    scripts, and TypeScript 5.4.2 for the same reason as theirs. From the example it takes the providers (wagmi, TanStack
+    Query, and `ZamaProvider` with the SDK's wagmi adapter and `web()`), the injected connector and the screens of the
+    connection. The wagmi adapter runs on wagmi 2: it takes `getAccount` and `watchAccount` where wagmi 3 has
+    `getConnection` and `watchConnection`.
+  - The example sends the relayer's traffic through a server of its own, to keep mainnet's API keys off the page.
+    Sepolia's relayer needs no key and answers pages from any origin, so the app calls it directly. Mainnet will need
+    the proxy back.
+  - No `<StrictMode>`: `ZamaProvider` 3.9.0 disposes its SDK when React unmounts it, and in development StrictMode
+    unmounts and mounts every component once. The SDK then never subscribes to the wallet again, and would keep a
+    previous account's permits and decrypted values (§4).
+  - **The lockfile.** On its own, pnpm 9.1.0 rewrites or removes 34 of its lines when the app is added. Whatever reaches the frozen
+    MVP's wallet SDKs makes pnpm resolve their own `viem` again, and it now takes 2.58.8, which T09 brought in, where
+    the MVP's install took 2.35.1. Wagmi reaches them, and so does the react SDK without it: pnpm links its optional
+    `wagmi` peer to the one already in the workspace. T10's lockfile keeps every line that was there and adds the app's
+    entries. pnpm takes it as up to date ("Lockfile is up to date, resolution step is skipped"), with or without
+    `--frozen-lockfile`, and leaves it as it is. A later change that makes pnpm resolve those packages again will bring
+    the same 34 lines back.
 - **Runtime:** Node 24 for the whole workspace from T01 (Node 20 reached end of life in April 2026), pnpm 9 from
   `packageManager`. CI and Vercel take the version from `.nvmrc` and the root `engines`. The frozen MVP keeps two
   leftovers:
@@ -542,6 +563,22 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
   `SEASON_CLOSE_DELAY` of the season's end, so Classifica shows that deadline next to the countdown, and marks a past
   season's pending result as counting only in the records once the deadline has passed.
 - **Reads** go through view functions. There is no indexer in Season 0.
+- **Garden's address** comes from `VITE_GARDEN_ADDRESS`, never from the code: a fix is a new deployment (§2), and
+  pointing the app at it changes a setting. For development, `packages/app/.env.example` holds Season 0's Garden, as
+  `docs/season0-deployment.md` records it: copy it to `.env`, which git ignores, as in `packages/contracts`. On Vercel
+  the variable is set in the project's settings (T16). A page built without it says so instead of reading.
+  `VITE_SEPOLIA_RPC_URL` can replace the public endpoint of the SDK's Sepolia preset.
+- **Garden's ABI** comes from the build. `pnpm --filter app abi` writes it to `packages/app/src/garden/abi.ts` from
+  `packages/garden/out`. It is committed, so that a build of the app needs no Foundry, and the package's test fails
+  while the file and the build differ.
+- **Gas.** No transaction carries a gas limit: the wallet asks its node, which prices Glamsterdam (§6). On Sepolia a
+  `forge` takes 1.77 million gas and a `joinLobby` 2.17 million.
+- **The wallet** is the browser's own, `window.ethereum`, through wagmi's injected connector.
+  - wagmi 2 restores a saved connection by waiting on each wallet's `eth_accounts`, with no timeout. In T10's browser,
+    an extension announced a provider over EIP-6963 that never answers, and the restore never ended. So wagmi does not
+    look for announced wallets (`multiInjectedProviderDiscovery: false`), unlike the example.
+  - Only a connection the wallet has confirmed counts (`status` is `connected`). During the restore wagmi 2 already
+    reports the saved address as connected, so the page offers the button until the wallet answers.
 - **Headers.** Vercel serves the app with the COOP and COEP headers that let the FHE backend run multithreaded.
   Check that the wallet connectors still work with them before keeping them.
 
