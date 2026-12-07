@@ -116,14 +116,15 @@
           if (!state.authorized) throw rpcError(4100, "Unauthorized: call eth_requestAccounts first.");
           if (!tx || !sameAddress(tx.from, state.account)) throw rpcError(4100, "from is not the selected account.");
           if (state.chainId !== "0x7a69") throw rpcError(-32000, "The wallet is on another chain than the node.");
-          // The page sets no gas: the wallet estimates it and adds state.gasBuffer, as real wallets pad theirs (see
-          // the header). The test reads `filledGas` to check that the page sent none.
-          if (tx.gas === undefined || tx.gas === null) {
-            var estimate = BigInt(await forward("eth_estimateGas", [tx]));
-            var padded = (estimate * BigInt(Math.round(state.gasBuffer * 100))) / 100n;
-            tx = Object.assign({}, tx, { gas: "0x" + padded.toString(16) });
-            entry.filledGas = { estimate: estimate.toString(), sent: padded.toString() };
+          // The page must send no gas limit (SEASON0.md §4): one that does fails here, whatever the test checks.
+          if (tx.gas !== undefined && tx.gas !== null) {
+            throw rpcError(-32602, "e2e: the page set a gas limit, which SEASON0.md §4 forbids.");
           }
+          // The wallet estimates it and adds state.gasBuffer, as real wallets pad theirs (see the header).
+          var estimate = BigInt(await forward("eth_estimateGas", [tx]));
+          var padded = (estimate * BigInt(Math.round(state.gasBuffer * 100))) / 100n;
+          tx = Object.assign({}, tx, { gas: "0x" + padded.toString(16) });
+          entry.filledGas = { estimate: estimate.toString(), sent: padded.toString() };
           return forward("eth_sendTransaction", [tx]);
         }
         case "eth_signTypedData_v4":
