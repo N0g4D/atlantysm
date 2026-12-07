@@ -10,56 +10,72 @@ import { describeError, isRejection, shortAddress } from "../format";
  * During the restore wagmi 2 already reports the saved address as connected (`isConnected` is `!!address` while
  * reconnecting), and it waits on the wallet's `eth_accounts` with no timeout. A wallet that never answers would leave
  * the page showing an account nobody confirmed, and a disconnect button for a connector that is not there.
+ *
+ * It lives in the header. The controls sit at the end of the header's row, and what the wallet has to say (another
+ * chain, an error) takes a row of its own below it, so that a long sentence never squeezes the wordmark.
  */
 export function Wallet() {
   const { address, chainId, status } = useAccount();
   const { connect, isPending: connecting, error: connectError } = useConnect();
   const { switchChain, isPending: switching, error: switchError } = useSwitchChain();
+  const { disconnect, error: disconnectError } = useDisconnect();
 
   if (status !== "connected" || address === undefined) {
     return (
-      <section className="panel">
-        <button type="button" onClick={() => connect({ connector: injected() })} disabled={connecting}>
-          {connecting ? "Collegamento…" : "Collega il wallet"}
-        </button>
-        {connectError && <p role="alert">{connectProblem(connectError)}</p>}
-      </section>
+      <>
+        <div className="wallet">
+          <button type="button" onClick={() => connect({ connector: injected() })} disabled={connecting}>
+            {connecting ? "Collegamento…" : "Collega il wallet"}
+          </button>
+        </div>
+        {connectError && (
+          <div className="wallet-notice">
+            <p role="alert">{connectProblem(connectError)}</p>
+          </div>
+        )}
+      </>
     );
   }
+
+  const disconnectButton = (
+    <button type="button" className="secondary" onClick={() => disconnect()}>
+      Scollega
+    </button>
+  );
+  const disconnectProblem = disconnectError && (
+    <p role="alert">Scollegamento non riuscito: {describeError(disconnectError)}</p>
+  );
 
   if (chainId !== sepolia.id) {
     return (
-      <section className="panel">
-        <p>
-          Il wallet è su un'altra rete (chain ID {chainId}). Atlantysm Season 0 si gioca su {sepolia.name}.
-        </p>
-        <button type="button" onClick={() => switchChain({ chainId: sepolia.id })} disabled={switching}>
-          {switching ? "Cambio di rete…" : `Passa a ${sepolia.name}`}
-        </button>
-        {switchError && <p role="alert">{switchProblem(switchError)}</p>}
-        <Disconnect />
-      </section>
+      <>
+        <div className="wallet">
+          <button type="button" onClick={() => switchChain({ chainId: sepolia.id })} disabled={switching}>
+            {switching ? "Cambio di rete…" : `Passa a ${sepolia.name}`}
+          </button>
+          {disconnectButton}
+        </div>
+        <div className="wallet-notice">
+          <p>
+            Il wallet è su un'altra rete (chain ID {chainId}). Atlantysm Season 0 si gioca su {sepolia.name}.
+          </p>
+          {switchError && <p role="alert">{switchProblem(switchError)}</p>}
+          {disconnectProblem}
+        </div>
+      </>
     );
   }
 
   return (
-    <section className="panel">
-      <p>
-        Collegato a {sepolia.name}: <code title={address}>{shortAddress(address)}</code>
-      </p>
-      <Disconnect />
-    </section>
-  );
-}
-
-function Disconnect() {
-  const { disconnect, error } = useDisconnect();
-  return (
     <>
-      <button type="button" className="secondary" onClick={() => disconnect()}>
-        Scollega
-      </button>
-      {error && <p role="alert">Scollegamento non riuscito: {describeError(error)}</p>}
+      <div className="wallet">
+        <p className="wallet__account" title={address}>
+          <span className="visually-hidden">Collegato a {sepolia.name}: </span>
+          <code>{shortAddress(address)}</code>
+        </p>
+        {disconnectButton}
+      </div>
+      {disconnectProblem && <div className="wallet-notice">{disconnectProblem}</div>}
     </>
   );
 }

@@ -552,6 +552,9 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
 
 - **Pages**, in Italian: La Forgia, Santuario, L'Arena, Classifica. The home view is the Monolith: live crystals,
   charges held, the current season and its countdown.
+- **Visual identity** (T11): [`DESIGN.md`](DESIGN.md). Every page takes its colours, type and spacing from the tokens
+  in `packages/app/src/styles/tokens.css`, draws crystals with `Crystal` (sealed until the player decrypts one) and
+  writes elements with `ElementTag`. The fonts are served by the app itself, not by a CDN.
 - **Secrets on request.** A player's element, level and MANA are decrypted on a click, after the wallet signs a
   permit, never on page load. Everything decrypted is cleared when the account or chain changes.
 - **Inputs.** Encrypted inputs are made for `Garden` and the connected account, and sent unchanged with their proof.

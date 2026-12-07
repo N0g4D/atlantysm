@@ -1,0 +1,40 @@
+.element-sign {
+  width: 1em;
+  height: 1em;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.element-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  padding: 0.2em 0.75em 0.2em 0.6em;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  letter-spacing: 0.02em;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.element-tag--fire {
+  color: var(--fire-text);
+  background: var(--fire-tint);
+}
+
+.element-tag--earth {
+  color: var(--earth-text);
+  background: var(--earth-tint);
+}
+
+.element-tag--water {
+  color: var(--water-text);
+  background: var(--water-tint);
+}

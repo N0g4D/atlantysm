@@ -1,0 +1,89 @@
+.monolith {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+/* Everything is drawn with the same line, which keeps its width however large the Monolith is shown. */
+.monolith *,
+.monolith-sign * {
+  stroke-width: var(--stroke-art);
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+/* The arch stands behind, so its line is the softer one. */
+.monolith__arch-frame {
+  fill: var(--color-surface);
+  stroke: var(--color-line-soft);
+}
+
+.monolith__arch-opening {
+  fill: var(--color-glass);
+  stroke: var(--color-line-soft);
+}
+
+.monolith__orbit {
+  fill: none;
+  stroke: var(--color-line-soft);
+  stroke-dasharray: 1 7;
+  stroke-linecap: round;
+}
+
+.monolith__charge {
+  stroke: var(--color-line);
+}
+
+.monolith__charge--lavender {
+  fill: var(--color-lavender);
+}
+
+.monolith__charge--mint {
+  fill: var(--color-mint);
+}
+
+.monolith__charge--sky {
+  fill: var(--color-sky);
+}
+
+.monolith__plinth path,
+.monolith__plinth ellipse {
+  fill: var(--color-surface);
+  stroke: var(--color-line);
+}
+
+.monolith__plinth .monolith__plinth-band {
+  fill: var(--color-lavender);
+}
+
+.monolith__plinth .monolith__shadow {
+  fill: var(--color-lavender);
+  stroke: none;
+}
+
+.monolith-sign {
+  display: block;
+  width: auto;
+  overflow: visible;
+}
+
+.monolith__face {
+  stroke: var(--color-line);
+}
+
+.monolith__face--lavender {
+  fill: var(--monolith-lavender);
+}
+
+.monolith__face--mint {
+  fill: var(--monolith-mint);
+}
+
+.monolith__face--lilac {
+  fill: var(--monolith-lilac);
+}
+
+.monolith__face--cornflower {
+  fill: var(--monolith-cornflower);
+}

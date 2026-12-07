@@ -1,0 +1,148 @@
+# Atlantysm — Visual identity
+
+> Season 0, T11. Every page of `packages/app` follows it. The values live in
+> [`packages/app/src/styles/tokens.css`](../packages/app/src/styles/tokens.css); this document says what they are for.
+> A page that needs something this document lacks adds it here and to the tokens in the same pull request.
+
+![The home view on a desktop](assets/design/home-desktop.png)
+
+## 1. The direction
+
+**The white garden of the banner** ([`assets/banner.jpg`](assets/banner.jpg)). A garden under a glass roof, drawn in
+one ultramarine line over white, with pale washes of sky, lavender and mint; small round white tables; the Monolith at
+the centre, under an arch, over a round plinth.
+
+The app keeps that and adds one rule: **colour means energy.** The interface itself is white, ink and pale glass.
+Strong colour appears only where the game's energy is, in the three elements and in the Monolith, so a colour on a
+page always says something.
+
+- One line for everything drawn: the banner's ultramarine (`--color-line`), the same width at every size.
+- Flat fills, as in the banner: no gradients, no glows, no textures.
+- Cards are the banner's small white tables: white, round, standing on the page with a short cool shadow.
+- Light only. The garden is white by design, so there is no dark theme.
+
+## 2. Palette
+
+| Role | Tokens | Rule |
+|---|---|---|
+| The garden | `--color-paper`, `--color-surface`, `--color-surface-sunk` | Paper is the page, surface the cards, sunk the fields. |
+| Washes | `--color-glass`, `--color-sky`, `--color-lavender`, `--color-mint` | Sampled from the banner. Backgrounds and art only, never text. |
+| Ink | `--color-ink`, `--color-ink-soft` | Text: 13.7:1 and 6.9:1 on paper. |
+| Line | `--color-line`, `--color-line-soft`, `--color-hairline` | The art's outline (9.3:1); a control's border (3.3:1); decoration only. |
+| Action | `--color-action`, `--color-action-hover`, `--color-on-action` | One action colour, the line itself. |
+| Focus | `--color-focus` | A 3px ring, 2px off the control. |
+| Waiting | `--color-pending`, `--color-pending-tint` | Violet, always with the words of what is awaited. |
+| Errors | `--color-danger`, `--color-danger-tint` | Raspberry, away from Fire's coral, always with words and a `!` mark. |
+| Elements | `--fire-*`, `--earth-*`, `--water-*` | Reserved: nothing else uses these hues. |
+| Sealed | `--sealed-*` | Frosted glass, no element's colour. |
+| The Monolith | `--monolith-*` | The banner's own four facets. |
+
+Each element has six steps: `tint` (the background of a card about it), `glint`, `light`, `base` and `deep` (the
+facets of its crystal, from the lit face to the one in shadow), and `text` (its name in its colour, 5.5:1 or more on
+white and on its tint).
+
+- **Warm means Fire.** The banner's peach is left out: on a page, a warm hue is Fire's.
+- **Colour is never the only sign.** An element always comes with its solid or its sign and its name; an error with
+  its mark and its words; a waiting state with its words.
+- Every text colour passes WCAG AA on the backgrounds it is used on; the ratios are noted next to each token.
+
+## 3. Type
+
+| Face | For | Tokens |
+|---|---|---|
+| **Marcellus** | Names and titles: the wordmark, headings, the names of places. Flared capitals cut like an inscription: the garden's columns. One weight. | `--font-display` |
+| **Manrope** | Everything read, counted or pressed: text, figures, labels, buttons. Variable, 200 to 800. | `--font-body` |
+| System monospace | Addresses and hashes. | `--font-mono` |
+
+- Both faces are served by the app (`src/assets/fonts`, Latin subset, under the SIL Open Font License 1.1). A font
+  CDN would tell a third party who plays, and COEP (T16) would refuse a cross-origin font that does not opt in.
+- **Figures are set in Manrope**, with tabular numerals: Marcellus draws its 1 like a capital I.
+- The wordmark is ATLANTYSM in Marcellus capitals, spaced 0.16em, after the Monolith's sign.
+- Labels above titles and values (`.eyebrow`) are small capitals, spaced 0.14em.
+- Sizes: `--text-xs` to `--text-xl` are fixed; `--text-2xl` to `--text-4xl` grow with the viewport between their
+  phone and desktop sizes. Body text is `--text-md` at `--leading-body`; prose stops at `--measure`.
+- Copy is Italian (CLAUDE.md), and headings are in sentence case.
+
+## 4. Space and shape
+
+- A 4px scale, `--space-1` (4px) to `--space-9` (96px). Sections are `--space-section` apart: 48px on a phone, 96px
+  on a desktop.
+- The page is at most `--page-width` (72rem) wide, with a `--gutter` of 16px on a phone and 32px on a desktop.
+  Layouts are designed at 390px and at 1440px.
+- **Cards** (`.card`): white, a hairline border, `--radius-lg`, `--shadow-card`. Anything that stands on its own is a
+  card: a crystal, a lobby, a duel, a figure.
+- **Buttons are pills.** The main action is filled with the line's ink, and a card has at most one. Other actions are
+  `.secondary`: white, drawn with the line. A button waiting on the wallet or the chain is disabled, and its label says
+  what it waits for.
+- **Figures** (`.stats`, `.stat`): a small label, the value large in Manrope, a note under it.
+
+## 5. The crystals
+
+Each element is the solid Plato gives it in the *Timaeus*, the dialogue that also tells of Atlantis.
+
+| Element | Solid | Sign | Colour | Beats | Garden's value |
+|---|---|---|---|---|---|
+| Fuoco | Tetrahedron | △ | Coral | Terra | 0 |
+| Terra | Cube | ▽ crossed | Jade | Acqua | 1 |
+| Acqua | Icosahedron | ▽ | Azure | Fuoco | 2 |
+| *Velato* | Dodecahedron | none | Frosted glass | — | — |
+
+- **Sealed is a shape of its own.** A crystal whose secrets the viewer cannot read is the dodecahedron, the solid the
+  Pythagoreans are said to have kept secret. Its shape says nothing of its element, and the element's solid appears
+  only to whoever decrypts it (SEASON0.md §4). Every other player's crystal is shown sealed, and so is the player's own
+  until it is decrypted.
+- One drawing per solid: an orthographic three-quarter view, back faces dropped, each face toned by its angle to a
+  light above, left and in front. The element changes the facets' colours, never the drawing.
+- `<Crystal kind="fire" | "earth" | "water" | "sealed" size={…} />` draws one; it is decorative unless given a `label`.
+  It holds from 28px to 240px.
+- `<ElementTag element={…} />` writes an element anywhere: its sign and its name, in its colour, on its tint. Use it
+  rather than the bare name.
+- `src/elements.ts` keeps Garden's order (`Garden.sol`: 0 Fire, 1 Earth, 2 Water), in which each element beats the
+  next, and the Italian names with their articles ("batte la Terra", "perde con l'Acqua").
+
+## 6. The Monolith
+
+The octahedron, the solid the *Timaeus* gives to air, stretched upright and turned a little, so that it reads as a
+crystal rather than a logo. Its four faces keep the banner's colours. It floats over the banner's round plinth, banded
+with small triangles, under the arch of the garden. A dotted orbit with three spheres stands for the charges the
+crystals leave in it (RULES.md §1).
+
+- `<Monolith label="…" />` is the home view's art. `<MonolithSign />` is the crystal alone, beside the wordmark.
+- `public/favicon.svg` is the same crystal, with the tokens' colours written out, since a favicon sees no CSS.
+
+## 7. States and motion
+
+- **Waiting is a state** (SEASON0.md §4): `.pending`, violet text that says what is awaited ("Attesa della
+  decifratura…").
+- **Errors are shown, not swallowed**: `role="alert"` draws them in raspberry with a `!` mark. Say what failed and what
+  to do, in Italian.
+- **Motion:** none, beyond quick colour changes on hover and focus (`--duration-quick`). Nothing loops, and reduced
+  motion turns even those off.
+
+## 8. Copy
+
+- Italian, in the words of `RULES.md` wherever it already says the thing.
+- Never claim more secrecy than `RULES.md` §3 and §9 give: previous owners keep knowing the element, a duel publishes
+  who won and who lost.
+- No parameter of a deployment (the charge, the stakes, the shares, the season's length) is written into the copy:
+  Garden is immutable, but another deployment may change them, so a page that states one reads it from Garden.
+
+## 9. Where things are
+
+| Path | What |
+|---|---|
+| `packages/app/src/styles/tokens.css` | Every colour, size, space, radius, shadow and duration. |
+| `packages/app/src/styles/fonts.css` | The two faces. |
+| `packages/app/src/styles/base.css` | The page, text, cards, buttons, focus and states every page shares. |
+| `packages/app/src/components/` | `Crystal`, `ElementTag`, `Monolith`, `Header`, `Footer`, each with its stylesheet. |
+| `packages/app/src/pages/Home.tsx` | The home view, which shows all of the above. |
+
+## 10. Reference images
+
+The home view at 390px, and the tokens and components on one sheet, as of T11. Later tasks fill the home with the
+state of the world (T15); these images keep the direction they started from.
+
+<p>
+  <img src="assets/design/home-mobile.png" alt="The home view on a phone" width="300">
+  <img src="assets/design/specimen.png" alt="Palette, type, crystals and controls" width="520">
+</p>

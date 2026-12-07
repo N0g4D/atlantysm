@@ -1,16 +1,16 @@
-import { Season } from "./components/Season";
-import { Wallet } from "./components/Wallet";
+import { Footer } from "./components/Footer";
+import { Header } from "./components/Header";
+import { Home } from "./pages/Home";
 
-/** The scaffold of T10: a wallet on Sepolia, and the season Garden is in. The pages follow T11's visual identity. */
+/** The garden: its header, the page in view, and its footer. The home view is the only page until T12. */
 export function App() {
   return (
-    <main className="app">
-      <header>
-        <h1>Atlantysm</h1>
-        <p className="tagline">Cristalli confidenziali su Sepolia</p>
-      </header>
-      <Wallet />
-      <Season />
-    </main>
+    <>
+      <Header />
+      <main>
+        <Home />
+      </main>
+      <Footer />
+    </>
   );
 }

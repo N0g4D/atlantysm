@@ -13,6 +13,7 @@ and change it only to keep CI green.
 - `docs/SEASON0.md` — the binding technical design: the encrypted logic, the rules every change follows, and the
   toolchain.
 - `docs/TASKS.md` — the backlog. Work comes from there, in order.
+- `docs/DESIGN.md` — the visual identity. Every page of the app follows it.
 
 ## FHEVM knowledge
 

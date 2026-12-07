@@ -1,0 +1,30 @@
+/*
+ * The two typefaces, served by the app itself rather than by a font CDN: a third-party request on every visit would
+ * tell another company who plays, and the COOP and COEP headers of T16 would refuse a cross-origin font that does not
+ * opt in. Vite fingerprints the files, so they can be cached for good.
+ *
+ * Both come from Fontsource 5.3.0 (Google Fonts' builds), in the Latin subset, which covers Italian. Their licence,
+ * the SIL Open Font License 1.1, travels with them in src/assets/fonts.
+ */
+
+@font-face {
+  font-family: "Marcellus";
+  font-style: normal;
+  font-weight: 400;
+  /* Swap: the text shows at once in the fallback serif and changes face when the file arrives. */
+  font-display: swap;
+  src: url("../assets/fonts/marcellus-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Manrope";
+  font-style: normal;
+  /* A variable font: one file holds every weight from 200 to 800. */
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("../assets/fonts/manrope-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}

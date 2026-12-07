@@ -1,0 +1,181 @@
+/*
+ * Atlantysm's design tokens: the visual identity of T11, described in docs/DESIGN.md.
+ *
+ * Every page takes its colours, type, spacing and shapes from here. A page that needs a value this file lacks adds a
+ * token here first, so that the next page finds it.
+ *
+ * The direction comes from the banner (docs/assets/banner.jpg): a white garden under a glass roof, drawn in one
+ * ultramarine line with pale washes, small white tables, and the Monolith at the centre. The garden is light by
+ * design, so there is no dark theme.
+ */
+
+:root {
+  color-scheme: light;
+
+  /* ── The garden ─────────────────────────────────────────────────────────────────────────────────────────── */
+
+  /* The page is white marble cooled by the glass roof; cards are the small white tables that stand on it. */
+  --color-paper: #f7f8fe;
+  --color-surface: #ffffff;
+  /* Fields and wells: what a player types into, or what sits sunk into a card. */
+  --color-surface-sunk: #eef1fc;
+
+  /*
+   * The banner's cool washes, sampled from it. Backgrounds and art only: none of them carries text. The banner's warm
+   * peach is left out on purpose, because a warm hue on a page means Fire.
+   */
+  --color-glass: #e2ecf9;
+  --color-sky: #abd1f6;
+  --color-lavender: #c2bff8;
+  --color-mint: #b4eef0;
+
+  /* ── Ink ────────────────────────────────────────────────────────────────────────────────────────────────── */
+
+  /* Text is the banner's line, darkened until it reads: 13.7:1 on paper. */
+  --color-ink: #1c1e6b;
+  /* Secondary text: 6.9:1 on paper, 6.2:1 on glass. */
+  --color-ink-soft: #4a4e9c;
+  /* The banner's own line: outlines of the art and emphasised borders. 9.3:1 on white. */
+  --color-line: #3234af;
+  /* Borders a control needs to be seen by: 3.3:1 on paper and 3.5:1 on white, over the 3:1 floor for UI components. */
+  --color-line-soft: #7d82ca;
+  /* Dividers and the borders of cards. Decoration only: it is too faint to be the only sign of anything. */
+  --color-hairline: #dce0f7;
+
+  /* ── Actions and states ─────────────────────────────────────────────────────────────────────────────────── */
+
+  /* One action colour, the line itself: white on it reads at 9.3:1. */
+  --color-action: #3234af;
+  --color-action-hover: #26288f;
+  --color-on-action: #ffffff;
+  /* The focus ring sits 2px off the control, on the page: 4.4:1 on paper, over the 3:1 a focus indicator needs. */
+  --color-focus: #6f62dd;
+  /* Errors are raspberry, away from Fire's coral, and always come with words (SEASON0.md §4): 7.2:1 on white. */
+  --color-danger: #a61e4d;
+  --color-danger-tint: #fdecf1;
+  /* Waiting is a state (SEASON0.md §4): violet, the lavender of the garden darkened to read, 5.8:1 on paper and 5.3:1
+   * on its tint. */
+  --color-pending: #5a4dd0;
+  --color-pending-tint: #efedfd;
+
+  /* ── The three elements ─────────────────────────────────────────────────────────────────────────────────── */
+
+  /*
+   * Each element owns one hue that nothing else in the interface uses, so that a colour on a page always means an
+   * element. Five steps each:
+   *   tint   the background of a card about that element;
+   *   glint, light, base, deep   the facets of its crystal, from the lit face to the one in shadow;
+   *   text   its name in its colour, 5.5:1 or more on white and on its tint.
+   * Colour is never the only sign: every element also has its solid and its alchemical sign (docs/DESIGN.md).
+   */
+  --fire-tint: #fff1ec;
+  --fire-glint: #ffe3d9;
+  --fire-light: #ffb8a3;
+  --fire: #fb8466;
+  --fire-deep: #d9573b;
+  --fire-text: #a8381e;
+
+  --water-tint: #e9f7fd;
+  --water-glint: #ddf4fc;
+  --water-light: #9eddf5;
+  --water: #55bde8;
+  --water-deep: #2590c4;
+  --water-text: #0a6a8e;
+
+  --earth-tint: #eaf8ee;
+  --earth-glint: #e0f6e6;
+  --earth-light: #a9e6bc;
+  --earth: #6ccb8c;
+  --earth-deep: #3a9f5e;
+  --earth-text: #23703f;
+
+  /* A crystal whose secrets the viewer cannot read: frosted glass, the colours of the garden and no element's. */
+  --sealed-tint: #f1f3fc;
+  --sealed-glint: #ffffff;
+  --sealed-light: #eef0fb;
+  --sealed: #dadef4;
+  --sealed-deep: #c2c8ec;
+
+  /* The Monolith keeps the banner's own facets. */
+  --monolith-lavender: #d9d3fb;
+  --monolith-mint: #b4eef0;
+  --monolith-cornflower: #8fa9f5;
+  --monolith-lilac: #b9a4f2;
+
+  /* ── Type ───────────────────────────────────────────────────────────────────────────────────────────────── */
+
+  /* Marcellus, flared capitals from Roman inscriptions, for names and titles: the garden's columns. Manrope for
+   * everything that is read or pressed. Both are served by the app itself (fonts.css). */
+  --font-display: "Marcellus", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --font-body: "Manrope", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", Menlo, Consolas, monospace;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  /* The three largest grow with the viewport, between the sizes they have at 390px and at 1440px. */
+  --text-2xl: clamp(1.625rem, 1.4rem + 0.9vw, 2rem);
+  --text-3xl: clamp(2rem, 1.6rem + 1.6vw, 2.75rem);
+  --text-4xl: clamp(2.75rem, 2rem + 3.2vw, 4.75rem);
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  --leading-tight: 1.08;
+  --leading-snug: 1.3;
+  --leading-body: 1.6;
+
+  --tracking-display: -0.01em;
+  /* Small capitals for labels, spaced as on an inscription. */
+  --tracking-caps: 0.14em;
+
+  /* Prose stops at about 70 characters a line. */
+  --measure: 38rem;
+
+  /* ── Space ──────────────────────────────────────────────────────────────────────────────────────────────── */
+
+  /* A 4px base. */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+  --space-8: 4rem;
+  --space-9: 6rem;
+  /* Between the sections of a page: 48px on a phone, 96px on a desktop. */
+  --space-section: clamp(3rem, 2.1rem + 3.7vw, 6rem);
+
+  /* ── Layout ─────────────────────────────────────────────────────────────────────────────────────────────── */
+
+  --page-width: 72rem;
+  /* 16px from the edge of a phone, 32px on a desktop. */
+  --gutter: clamp(1rem, 0.6rem + 1.6vw, 2rem);
+  --header-height: 4rem;
+
+  /* ── Shape ──────────────────────────────────────────────────────────────────────────────────────────────── */
+
+  --radius-sm: 0.5rem;
+  --radius-md: 0.875rem;
+  /* The banner's tables are round: cards take the largest radius. */
+  --radius-lg: 1.5rem;
+  --radius-pill: 999px;
+
+  /* The line of the art, the same at every size (vector-effect: non-scaling-stroke). */
+  --stroke-art: 1.5px;
+
+  /* Cards cast a short, cool shadow, like the small tables on the banner's tiled floor. */
+  --shadow-card: 0 1px 0 rgb(28 30 107 / 0.04), 0 12px 32px -16px rgb(28 30 107 / 0.22);
+  --shadow-lift: 0 1px 0 rgb(28 30 107 / 0.05), 0 18px 40px -18px rgb(28 30 107 / 0.32);
+
+  /* ── Motion ─────────────────────────────────────────────────────────────────────────────────────────────── */
+
+  /* Only state changes move, and quickly. Nothing loops. */
+  --duration-quick: 140ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+}

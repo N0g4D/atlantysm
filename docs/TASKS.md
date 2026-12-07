@@ -65,7 +65,7 @@ T16 on 9 December.
 
 - [x] **T10 · Scaffold `packages/app`.** From the `react-wagmi` example of `@zama-fhe/react-sdk` at the installed
   version, on Sepolia, with the Garden ABI taken from the build.
-- [ ] **T11 · Visual identity.** Before any page is built: a direction derived from the banner (the white garden, the
+- [x] **T11 · Visual identity.** Before any page is built: a direction derived from the banner (the white garden, the
   monolith, the small white tables) and the three elements. Palette, type, how a crystal and the Monolith look, on
   desktop and mobile, shown on the Monolith home view with Italian copy.
   *Done when* Alessio approves the direction. Every page after follows it.

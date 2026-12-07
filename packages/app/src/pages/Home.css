@@ -1,0 +1,250 @@
+/* ── The Monolith ─────────────────────────────────────────────────────────────────────────────────────────── */
+
+.hero {
+  position: relative;
+  isolation: isolate;
+  padding-block: var(--space-6) var(--space-4);
+}
+
+/*
+ * The hero stands on the garden's glass grid, the roof and the tiled floor of the banner. The grid fades into the page
+ * at the bottom; it is drawn behind the hero, so the fade never touches the hero's content.
+ */
+.hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-image:
+    linear-gradient(var(--color-glass) 1px, transparent 1px),
+    linear-gradient(90deg, var(--color-glass) 1px, transparent 1px);
+  background-size: 2.5rem 2.5rem;
+  background-position: center top;
+  -webkit-mask-image: linear-gradient(to bottom, #000 60%, transparent);
+  mask-image: linear-gradient(to bottom, #000 60%, transparent);
+}
+
+/*
+ * On a phone the Monolith comes first, then the words; on a desktop they stand side by side. In the page's order the
+ * words come first, so that a screen reader starts with the title.
+ */
+.hero__inner {
+  display: grid;
+  grid-template-areas: "art" "text";
+  gap: var(--space-5);
+  align-items: center;
+}
+
+.hero__art {
+  grid-area: art;
+  justify-self: center;
+  width: min(100%, 15rem);
+}
+
+.hero__text {
+  grid-area: text;
+  display: grid;
+  gap: var(--space-4);
+  justify-items: start;
+}
+
+.hero__title {
+  font-size: var(--text-4xl);
+}
+
+.hero .stats {
+  margin-top: var(--space-2);
+}
+
+@media (min-width: 52rem) {
+  .hero {
+    padding-block: var(--space-8) var(--space-5);
+  }
+
+  .hero__inner {
+    grid-template-areas: "text art";
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    gap: var(--space-8);
+  }
+
+  .hero__art {
+    width: min(100%, 26rem);
+  }
+}
+
+/* ── The elements ─────────────────────────────────────────────────────────────────────────────────────────── */
+
+.elements {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/*
+ * A crystal on its own stage, tinted with its element, over a flat shadow like the Monolith's on its plinth. On a phone
+ * the stage sits beside the words; from a tablet up, above them.
+ */
+.element-card {
+  display: grid;
+  grid-template-columns: 8.5rem minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2) var(--space-5);
+  padding: var(--space-3);
+}
+
+.element-card__stage {
+  grid-row: span 2;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border-radius: calc(var(--radius-lg) - var(--space-3));
+  /* A hard-edged radial gradient: one flat ellipse, no blur, as the banner draws its shadows. */
+  background:
+    radial-gradient(ellipse 30% 6% at 50% 86%, var(--stage-shadow) 98%, transparent 100%),
+    var(--stage);
+}
+
+.element-card__stage .crystal {
+  width: 62%;
+  height: auto;
+  margin-bottom: 8%;
+}
+
+.element-card__name {
+  align-self: end;
+  font-size: inherit;
+}
+
+.element-card p {
+  align-self: start;
+}
+
+.element-card--fire {
+  --stage: var(--fire-tint);
+  --stage-shadow: color-mix(in srgb, var(--fire-light) 55%, transparent);
+}
+
+.element-card--earth {
+  --stage: var(--earth-tint);
+  --stage-shadow: color-mix(in srgb, var(--earth-light) 55%, transparent);
+}
+
+.element-card--water {
+  --stage: var(--water-tint);
+  --stage-shadow: color-mix(in srgb, var(--water-light) 55%, transparent);
+}
+
+.element-card--sealed {
+  --stage: var(--sealed-tint);
+  --stage-shadow: var(--sealed);
+  margin-top: var(--space-4);
+}
+
+/* The sealed crystal has more to say: on a phone its words run under the stage and the title, across the card. */
+.element-card--sealed {
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+}
+
+.element-card--sealed .element-card__stage {
+  grid-row: auto;
+}
+
+.element-card--sealed h3 {
+  align-self: center;
+}
+
+.element-card--sealed p {
+  grid-column: 1 / -1;
+  padding: var(--space-1) var(--space-2) var(--space-3) 0;
+}
+
+.elements__mirror {
+  margin-top: var(--space-4);
+  font-size: var(--text-sm);
+  max-width: var(--measure);
+}
+
+@media (min-width: 44rem) {
+  .elements {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-5);
+  }
+
+  .elements .element-card {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: var(--space-4);
+    padding: var(--space-3) var(--space-3) var(--space-5);
+  }
+
+  .elements .element-card__stage {
+    grid-row: auto;
+    aspect-ratio: 4 / 3;
+  }
+
+  .elements .element-card__stage .crystal {
+    width: 46%;
+  }
+
+  .elements .element-card > :not(.element-card__stage) {
+    padding-inline: var(--space-3);
+  }
+
+  .element-card--sealed {
+    grid-template-columns: 12rem minmax(0, 1fr);
+    column-gap: var(--space-6);
+  }
+
+  .element-card--sealed .element-card__stage {
+    grid-row: span 2;
+  }
+
+  .element-card--sealed h3 {
+    align-self: end;
+  }
+
+  .element-card--sealed p {
+    grid-column: 2;
+    max-width: var(--measure);
+    padding: 0;
+  }
+}
+
+/* ── The places ───────────────────────────────────────────────────────────────────────────────────────────── */
+
+.places {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.place {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+}
+
+/* Numbered like the bays of a colonnade, in the order a player walks them. */
+.place__number {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  letter-spacing: var(--tracking-caps);
+  color: var(--color-line);
+}
+
+@media (min-width: 36rem) {
+  .places {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 64rem) {
+  .places {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--space-5);
+  }
+}
