@@ -1,9 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Address, Hex } from "viem";
-import { useConfig } from "wagmi";
-import { readContract, readContracts } from "wagmi/actions";
+import { useConfig, type Config } from "wagmi";
+import { getBlockNumber, readContract, readContracts } from "wagmi/actions";
 import { appChain } from "../chain";
 import { gardenAddress } from "../env";
+import { revertName } from "../format";
 import { gardenAbi } from "./abi";
 
 /**
@@ -60,14 +61,63 @@ export function useGardenParams() {
  */
 const PAGE = 1_000n;
 
+/**
+ * The block a read must not be older than, by query, from the receipts of the player's own writes. The app's endpoint
+ * may be load-balanced over nodes a block or two apart (Sepolia's public one is), so a read just after a receipt can
+ * come from a node that has not seen it yet: a new crystal would not exist, an attunement would not have happened. A
+ * query with a floor reads at the endpoint's head, and only once that head has reached the floor. The floors are public
+ * block numbers, kept for the page's life.
+ */
+const floors = new Map<string, bigint>();
+
+const floorKey = (queryKey: readonly unknown[]) => queryKey.map(String).join("/");
+
+/** From now on, `queryKey` is read at `block` or later. */
+export function readFromBlock(queryKey: readonly unknown[], block: bigint): void {
+  const key = floorKey(queryKey);
+  const floor = floors.get(key);
+  if (floor === undefined || block > floor) floors.set(key, block);
+}
+
+/** The endpoint has not reached a receipt's block yet. Asked again, it will. */
+class BehindError extends Error {
+  override name = "BehindError";
+  constructor(head: bigint, floor: bigint) {
+    super(`il nodo è al blocco ${head}, prima del ${floor}`);
+  }
+}
+
+/**
+ * The block to read `queryKey` at: undefined for the latest, when the query has no floor; otherwise the endpoint's
+ * head, once it has reached the floor. A node behind that head answers the read with an error, and the query asks
+ * again (`retry`, below).
+ */
+async function readBlock(config: Config, queryKey: readonly unknown[]): Promise<bigint | undefined> {
+  const floor = floors.get(floorKey(queryKey));
+  if (floor === undefined) return undefined;
+  const head = await getBlockNumber(config, { chainId: appChain.id, cacheTime: 0 });
+  if (head < floor) throw new BehindError(head, floor);
+  return head;
+}
+
+/**
+ * How often a read is tried again: Garden's own refusals once (they do not change by asking), anything else, such as a
+ * node behind the floor, up to six times, the last about a minute after the first.
+ */
+function retry(failures: number, error: Error): boolean {
+  return failures < (revertName(error) ? 1 : 6);
+}
+
 /** The ids of the crystals `owner` holds, lowest first. */
 export function useMyCrystals(owner: Address | undefined) {
   const config = useConfig();
   return useQuery({
     queryKey: gardenKeys.crystals(owner),
     enabled: gardenAddress !== undefined && owner !== undefined,
+    retry,
     queryFn: async (): Promise<bigint[]> => {
-      const garden = { address: gardenAddress!, abi: gardenAbi, chainId: appChain.id } as const;
+      const blockNumber = await readBlock(config, gardenKeys.crystals(owner));
+      const garden = { address: gardenAddress!, abi: gardenAbi, chainId: appChain.id, blockNumber } as const;
       const held = await readContract(config, { ...garden, functionName: "balanceOf", args: [owner!] });
       const ids: bigint[] = [];
       // A cursor of 0 starts from the first id; a next cursor of 0 means no id is left. Once every crystal the
@@ -100,23 +150,20 @@ export interface CrystalState {
   losses: number;
 }
 
-/**
- * One crystal, read again every minute: its MANA grows by the hour, and an action elsewhere (a duel, a season's close)
- * gives it new handles. A crystal shattered meanwhile fails with `ERC721NonexistentToken`.
- */
-export function useCrystal(tokenId: bigint) {
-  const config = useConfig();
-  return useQuery({
+/** How one crystal is read: by its card every minute, and on demand (`useRefreshCrystal`). */
+function crystalQuery(config: Config, tokenId: bigint) {
+  return {
     queryKey: gardenKeys.crystal(tokenId),
-    enabled: gardenAddress !== undefined,
-    refetchInterval: 60_000,
+    retry,
     queryFn: async (): Promise<CrystalState> => {
+      const blockNumber = await readBlock(config, gardenKeys.crystal(tokenId));
       const view = await readContract(config, {
         address: gardenAddress!,
         abi: gardenAbi,
         chainId: appChain.id,
         functionName: "crystalOf",
         args: [tokenId],
+        blockNumber,
       });
       return {
         tokenId,
@@ -128,35 +175,52 @@ export function useCrystal(tokenId: bigint) {
         losses: view.losses,
       };
     },
-  });
+  };
+}
+
+/**
+ * One crystal, read again every minute: its MANA grows by the hour, and an action elsewhere (a duel, a season's close)
+ * gives it new handles. A crystal shattered meanwhile fails with `ERC721NonexistentToken`.
+ */
+export function useCrystal(tokenId: bigint) {
+  const config = useConfig();
+  return useQuery({ ...crystalQuery(config, tokenId), enabled: gardenAddress !== undefined, refetchInterval: 60_000 });
 }
 
 /**
  * Writes what a receipt says into the list of the player's crystals: a crystal forged joins it, a crystal shattered
- * leaves it. Reading the list again would ask the app's endpoint, which may answer from a node a block behind the
- * receipt, and show the list as it was. A list not read yet is read when it is needed.
+ * leaves it. Every later read of the list, and of a forged crystal, comes from the receipt's block or after it.
  */
 export function useListUpdates() {
   const queryClient = useQueryClient();
-  const set = (owner: Address, change: (ids: bigint[]) => bigint[]) =>
+  const set = async (owner: Address, change: (ids: bigint[]) => bigint[]) => {
+    // A read of the list already under way would land after this write, with the list as it was before the receipt.
+    await queryClient.cancelQueries({ queryKey: gardenKeys.crystals(owner), exact: true });
     queryClient.setQueryData<bigint[]>(gardenKeys.crystals(owner), (ids) => (ids ? change(ids) : ids));
+  };
   return {
-    forged: (owner: Address, tokenId: bigint) =>
-      set(owner, (ids) =>
+    forged: (owner: Address, tokenId: bigint, block: bigint) => {
+      readFromBlock(gardenKeys.crystals(owner), block);
+      readFromBlock(gardenKeys.crystal(tokenId), block);
+      return set(owner, (ids) =>
         ids.includes(tokenId) ? ids : [...ids, tokenId].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
-      ),
-    shattered: (owner: Address, tokenId: bigint) => {
+      );
+    },
+    shattered: (owner: Address, tokenId: bigint, block: bigint) => {
+      readFromBlock(gardenKeys.crystals(owner), block);
       queryClient.removeQueries({ queryKey: gardenKeys.crystal(tokenId), exact: true });
-      set(owner, (ids) => ids.filter((id) => id !== tokenId));
+      return set(owner, (ids) => ids.filter((id) => id !== tokenId));
     },
   };
 }
 
-/** Reads a crystal again now, bypassing the cache, and returns what it holds. */
+/**
+ * Reads a crystal again now, at its floor or later, and returns what it holds. Fails if the read fails: an old copy is
+ * never handed back as a new one.
+ */
 export function useRefreshCrystal() {
+  const config = useConfig();
   const queryClient = useQueryClient();
-  return async (tokenId: bigint): Promise<CrystalState | undefined> => {
-    await queryClient.refetchQueries({ queryKey: gardenKeys.crystal(tokenId), exact: true });
-    return queryClient.getQueryData<CrystalState>(gardenKeys.crystal(tokenId));
-  };
+  return (tokenId: bigint): Promise<CrystalState> =>
+    queryClient.fetchQuery({ ...crystalQuery(config, tokenId), staleTime: 0 });
 }

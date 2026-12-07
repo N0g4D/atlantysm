@@ -45,6 +45,7 @@ pnpm --filter garden anvil
 pnpm --filter app dev --mode anvil
 pnpm --filter app build
 pnpm --filter app test
+pnpm --filter app e2e
 ```
 
 ## How to work

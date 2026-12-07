@@ -1,3 +1,4 @@
+import { BaseError, InsufficientFundsError } from "viem";
 import { describeError, fragment, isRejection, revertName } from "../format";
 
 /**
@@ -25,5 +26,9 @@ export function writeProblem(what: string, error: Error): string {
   if (isRejection(error)) return `${what}: richiesta rifiutata nel wallet.`;
   const name = revertName(error);
   if (name) return `${what}: ${fragment(REFUSALS[name] ?? `il Garden ha rifiutato la chiamata (${name})`)}.`;
+  // The first failure of a new player: a wallet without the Sepolia ETH for the charge and the gas.
+  if (error instanceof BaseError && error.walk((cause) => cause instanceof InsufficientFundsError)) {
+    return `${what}: il wallet non ha abbastanza ETH per la carica e il gas.`;
+  }
   return `${what}: ${fragment(describeError(error))}.`;
 }

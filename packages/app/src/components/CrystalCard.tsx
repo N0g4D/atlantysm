@@ -9,6 +9,7 @@ import { counted, describeError, formatCount, formatEth, isRejection, fragment, 
 import { writeProblem } from "../garden/errors";
 import {
   gardenKeys,
+  readFromBlock,
   useCrystal,
   useListUpdates,
   useRefreshCrystal,
@@ -64,11 +65,14 @@ export function CrystalCard({
   tokenId,
   owner,
   params,
+  onRetryParams,
   onShattered,
 }: {
   tokenId: bigint;
   owner: Address;
   params: GardenParams | undefined;
+  /** Set when reading Garden's parameters failed: the card says so, and offers to read them again. */
+  onRetryParams: (() => void) | undefined;
   onShattered: (tokenId: bigint, text: string) => void;
 }) {
   const crystal = useCrystal(tokenId);
@@ -103,7 +107,7 @@ export function CrystalCard({
       <article className="card crystal-card" aria-labelledby={headingId}>
         <Head headingId={headingId} tokenId={tokenId} kind="sealed" />
         <div className="actions">
-          <p role="alert">Lettura del cristallo non riuscita: {fragment(describeError(crystal.error))}</p>
+          <p role="alert">Lettura del cristallo non riuscita: {fragment(describeError(crystal.error))}.</p>
           <button type="button" className="secondary" onClick={() => void crystal.refetch()}>
             Riprova
           </button>
@@ -118,6 +122,7 @@ export function CrystalCard({
       onRetryRead={() => void crystal.refetch()}
       owner={owner}
       params={params}
+      onRetryParams={onRetryParams}
       tokenId={tokenId}
       headingId={headingId}
       onShattered={onShattered}
@@ -131,6 +136,7 @@ function CrystalBody({
   onRetryRead,
   owner,
   params,
+  onRetryParams,
   tokenId,
   headingId,
   onShattered,
@@ -140,6 +146,7 @@ function CrystalBody({
   onRetryRead: () => void;
   owner: Address;
   params: GardenParams | undefined;
+  onRetryParams: (() => void) | undefined;
   tokenId: bigint;
   headingId: string;
   onShattered: (tokenId: bigint, text: string) => void;
@@ -155,6 +162,7 @@ function CrystalBody({
   // What a screen reader is told once a decryption ends, from a region that is always there: the button that was
   // pressed goes away with the sealed state.
   const [said, setSaid] = useState("");
+  const article = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const shatterButton = useRef<HTMLButtonElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
@@ -194,6 +202,15 @@ function CrystalBody({
   // after a second click in the same task: this guard does not wait for that.
   const acting = useRef(false);
 
+  /**
+   * Moves the focus to the card's title when the button the player pressed has gone away, but only if the player is
+   * still on this card: a decryption that waited may end after the player went elsewhere.
+   */
+  function focusTitle(): void {
+    const focused = document.activeElement;
+    if (focused === null || focused === document.body || article.current?.contains(focused)) heading.current?.focus();
+  }
+
   async function decrypt(mode: "interactive" | "quiet"): Promise<void> {
     if (acting.current) return;
     acting.current = true;
@@ -203,7 +220,7 @@ function CrystalBody({
       // Read the crystal again first. The SDK asks the wallet for a permit before it checks who may decrypt, so a
       // crystal sold since the last read would cost the player a signature for nothing; and its handles may be newer.
       const fresh = await refresh(tokenId);
-      if (!fresh || fresh.owner.toLowerCase() !== owner.toLowerCase()) throw new Error("il cristallo non è più tuo");
+      if (fresh.owner.toLowerCase() !== owner.toLowerCase()) throw new Error("il cristallo non è più tuo");
       const { element, level, mana } = fresh.handles;
       const values = await secrets.reveal(session, [element, level, mana], setReveal, mode);
       setReveal({ step: "idle" });
@@ -221,7 +238,7 @@ function CrystalBody({
       );
       if (mode === "interactive") {
         setSaid(`Cristallo n. ${formatCount(tokenId)} decifrato: ${decrypted}.`);
-        heading.current?.focus();
+        focusTitle();
       }
     } catch (error) {
       const quietly = error instanceof ScopeChangedError || error instanceof PermitNeededError;
@@ -260,7 +277,7 @@ function CrystalBody({
       const choice = encryptedValues[0];
       if (!choice) throw new Error("l'SDK non ha restituito la scelta cifrata");
 
-      await sendToGarden(
+      const receipt = await sendToGarden(
         config,
         gardenAddress,
         owner,
@@ -269,9 +286,14 @@ function CrystalBody({
       );
       mined = true;
 
-      // The attunement always gives the level and the MANA new handles (SEASON0.md §2.2), whatever happened.
+      // Read from the receipt's block on: a node behind it would still give the old handles, which decrypt to the old
+      // values. The attunement always gives the level and the MANA new handles (SEASON0.md §2.2), whatever happened.
       setAttune({ step: "reading", rise });
-      const after = await readUntilChanged(() => refresh(tokenId), before.handles);
+      readFromBlock(gardenKeys.crystal(tokenId), receipt.blockNumber);
+      const after = await refresh(tokenId);
+      if (after.handles.level === before.handles.level || after.handles.mana === before.handles.mana) {
+        throw new Error("il nodo mostra ancora i valori di prima");
+      }
       const values = await secrets.reveal(session, [after.handles.level, after.handles.mana], (reveal) =>
         setAttune({ step: "revealing", rise, reveal }),
       );
@@ -281,6 +303,8 @@ function CrystalBody({
       if (error instanceof ScopeChangedError) {
         setAttune({ step: "idle" });
       } else if (mined) {
+        // The values the choice was made on are gone with the Santuario, and with them the pressed button.
+        focusTitle();
         setAttune({
           step: "failed",
           error: asError(error),
@@ -301,8 +325,12 @@ function CrystalBody({
     if (gardenAddress === undefined || acting.current) return;
     acting.current = true;
     try {
-      await sendToGarden(config, gardenAddress, owner, { functionName: "shatter", args: [tokenId] }, (step) =>
-        setShatter({ step }),
+      const receipt = await sendToGarden(
+        config,
+        gardenAddress,
+        owner,
+        { functionName: "shatter", args: [tokenId] },
+        (step) => setShatter({ step }),
       );
       const charge = params ? `, ${formatEth(params.charge)},` : "";
       onShattered(
@@ -310,7 +338,7 @@ function CrystalBody({
         `Il cristallo n. ${formatCount(tokenId)} è andato in frantumi: la carica${charge} è tornata a te.`,
       );
       // The receipt is the authority: the card leaves the list now, whatever the endpoint answers next.
-      list.shattered(owner, tokenId);
+      await list.shattered(owner, tokenId, receipt.blockNumber);
     } catch (error) {
       setShatter({ step: "failed", error: asError(error) });
     } finally {
@@ -318,18 +346,33 @@ function CrystalBody({
     }
   }
 
-  // Keep the focus where the player is: on the question's Annulla when it opens, back on Frantuma when it closes.
+  // Keep the focus where the player is: on the question's Annulla when it opens, back on Frantuma when it closes,
+  // whether by Annulla or by a shatter that failed.
   const wasAsking = useRef(false);
   useEffect(() => {
     if (shatter.step === "asking") cancelButton.current?.focus();
-    else if (shatter.step === "idle" && wasAsking.current) shatterButton.current?.focus();
-    wasAsking.current = shatter.step === "asking";
-  }, [shatter.step]);
+    else if (!asking && wasAsking.current) shatterButton.current?.focus();
+    wasAsking.current = asking;
+  }, [shatter.step, asking]);
+
+  // What the status region said was true of the handles it was read for: once they change, it is gone, and it goes
+  // anyway once a screen reader has had time to read it.
+  useEffect(() => setSaid(""), [handles.level, handles.mana]);
+  useEffect(() => {
+    if (!said) return;
+    const timer = setTimeout(() => setSaid(""), 10_000);
+    return () => clearTimeout(timer);
+  }, [said]);
+
+  // An attunement on chain whose new values the endpoint has not shown yet: the card still holds the values it was
+  // chosen on, and another choice made on them would be judged against the wrong level. The Santuario waits for the
+  // next read, which comes from the attunement's block on (`readFromBlock`).
+  const awaitingResult = attune.step === "failed" && attune.mined && attune.handlesBefore.level === handles.level;
 
   const waiting = state.openLobby !== 0n;
 
   return (
-    <article className="card crystal-card" aria-labelledby={headingId}>
+    <article ref={article} className="card crystal-card" aria-labelledby={headingId}>
       <Head headingId={headingId} tokenId={tokenId} kind={revealed?.element ?? "sealed"} heading={heading}>
         {revealed ? <ElementTag element={revealed.element} /> : <span className="sealed-tag">Velato</span>}
       </Head>
@@ -417,8 +460,9 @@ function CrystalBody({
         <Sanctuary
           revealed={revealed}
           params={params}
+          onRetryParams={onRetryParams}
           state={attune}
-          disabled={busy}
+          disabled={busy || awaitingResult}
           quiet={asking}
           onAttune={(rise) => void attuneWith(rise)}
         />
@@ -512,6 +556,7 @@ function Head({
 function Sanctuary({
   revealed,
   params,
+  onRetryParams,
   state,
   disabled,
   quiet,
@@ -519,6 +564,7 @@ function Sanctuary({
 }: {
   revealed: Revealed;
   params: GardenParams | undefined;
+  onRetryParams: (() => void) | undefined;
   state: AttuneState;
   disabled: boolean;
   /** Another question holds the card's main action (shattering): *Sali* steps back. */
@@ -533,7 +579,9 @@ function Sanctuary({
     <div className="sanctuary">
       <h4 className="eyebrow">Santuario</h4>
       <p>
-        {!params || cost === undefined ? (
+        {(!params || cost === undefined) && onRetryParams ? (
+          <span role="alert">Lettura dei costi dal Garden non riuscita.</span>
+        ) : !params || cost === undefined ? (
           <span className="pending">Lettura dei costi…</span>
         ) : atMax ? (
           <>Il cristallo è al livello massimo: una salita sarebbe rifiutata.</>
@@ -544,6 +592,13 @@ function Sanctuary({
           </>
         )}
       </p>
+      {!params && onRetryParams && (
+        <div className="actions">
+          <button type="button" className="secondary" onClick={onRetryParams}>
+            Riprova
+          </button>
+        </div>
+      )}
       <div className="actions" aria-live="polite">
         <button
           type="button"
@@ -610,22 +665,6 @@ function outcome(rise: boolean, before: number, after: number, params: GardenPar
   }
   if (params && before >= params.maxLevel) return "Salita rifiutata: il cristallo era già al livello massimo.";
   return `Salita rifiutata: il MANA non bastava, e il cristallo resta al livello ${after}.`;
-}
-
-/**
- * Reads the crystal until its level and MANA have new handles. The endpoint may answer from a node a block behind the
- * one that mined the attunement, and its old handles would decrypt to the old values.
- */
-async function readUntilChanged(
-  read: () => Promise<CrystalState | undefined>,
-  before: CrystalState["handles"],
-): Promise<CrystalState> {
-  for (let attempt = 0; attempt < 30; attempt++) {
-    const now = await read();
-    if (now && now.handles.level !== before.level && now.handles.mana !== before.mana) return now;
-    await new Promise((resolve) => setTimeout(resolve, 2_000));
-  }
-  throw new Error("il nodo non mostra ancora i nuovi valori del cristallo");
 }
 
 function revealProblem(error: Error): string {

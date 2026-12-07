@@ -18,6 +18,9 @@ import { gardenAddress } from "./env";
  *   and the page reads only those of the current ones. When any of them changes, or the wallet disconnects, everything
  *   is dropped. A decryption belongs to the session it was asked in (`begin`): once the wallet has changed, even back to
  *   the same account, it stops before its next step, and what it decrypted is thrown away.
+ *   One path is the SDK's own: if Zama's relayer answers that the KMS context of a permit was revoked, the SDK signs a
+ *   new permit by itself (`recoverPermits`), even in the middle of a quiet read. The app cannot turn that off; it
+ *   happens only when Zama rotates its keys.
  * - **In memory only.** A reload forgets every value: nothing decrypted is written to storage by the app, and the
  *   SDK's own cache of decrypted values is kept in memory too (providers.tsx).
  *
@@ -163,6 +166,8 @@ export function SecretsProvider({ children }: { children: ReactNode }) {
         // still there. Without one the SDK would ask for a new signature by itself.
         if (!alive()) throw new ScopeChangedError();
         if (mode === "quiet" && !(await sdk.permits.hasPermit([garden]))) throw new PermitNeededError();
+        // Again after that read: the wallet may have changed while it ran, and the SDK decrypts for its current one.
+        if (!alive()) throw new ScopeChangedError();
         return sdk.decryption.decryptValues(
           handles.map((encryptedValue) => ({ encryptedValue, contractAddress: garden })),
           { timeout: RELAYER_TIMEOUT },

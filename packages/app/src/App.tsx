@@ -32,9 +32,7 @@ export function App() {
   return (
     <>
       <Header />
-      <main ref={main}>
-        {path === PATHS.home ? <Home /> : path === PATHS.crystals ? <Crystals /> : <NotFound />}
-      </main>
+      <main ref={main}>{path === PATHS.home ? <Home /> : path === PATHS.crystals ? <Crystals /> : <NotFound />}</main>
       <Footer />
     </>
   );

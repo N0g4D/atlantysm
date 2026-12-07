@@ -1,6 +1,6 @@
 import { injected, useAccount, useConnect, useDisconnect, useSwitchChain } from "wagmi";
 import { appChain } from "../chain";
-import { describeError, isRejection, shortAddress } from "../format";
+import { describeError, fragment, isRejection, shortAddress } from "../format";
 
 /**
  * Connects the browser's wallet through the injected connector: the header's button, and a page's own when it has
@@ -52,7 +52,7 @@ export function Wallet() {
     </button>
   );
   const disconnectProblem = disconnectError && (
-    <p role="alert">Scollegamento non riuscito: {describeError(disconnectError)}</p>
+    <p role="alert">Scollegamento non riuscito: {fragment(describeError(disconnectError))}.</p>
   );
 
   if (chainId !== appChain.id) {
@@ -95,7 +95,7 @@ export function connectProblem(error: Error): string {
     return "Nessun wallet nel browser: installane uno, come MetaMask o Rabby, e ricarica la pagina.";
   }
   if (isRejection(error)) return "Collegamento rifiutato nel wallet.";
-  return `Collegamento non riuscito: ${describeError(error)}`;
+  return `Collegamento non riuscito: ${fragment(describeError(error))}.`;
 }
 
 function switchProblem(error: Error): string {

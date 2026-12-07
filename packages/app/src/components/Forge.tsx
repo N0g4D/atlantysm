@@ -56,7 +56,7 @@ export function Forge({
       // The receipt is the authority: the new crystal joins the list now, whatever the endpoint answers next. Without
       // its event, which a successful forge always emits, the list is read again.
       if (forged) {
-        list.forged(owner, forged.args.tokenId);
+        await list.forged(owner, forged.args.tokenId, receipt.blockNumber);
         onForged(forged.args.tokenId);
       } else {
         await queryClient.invalidateQueries({ queryKey: gardenKeys.crystals(owner) });

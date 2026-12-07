@@ -10,8 +10,7 @@ export function Footer() {
       <div className="page site-footer__inner">
         {gardenAddress !== undefined && (
           <p>
-            Garden{" "}
-            {/* A local node has no explorer to link to. */}
+            Garden {/* A local node has no explorer to link to. */}
             {appChain.blockExplorers ? (
               <a
                 href={`${appChain.blockExplorers.default.url}/address/${gardenAddress}`}

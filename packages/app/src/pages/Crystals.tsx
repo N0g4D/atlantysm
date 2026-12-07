@@ -97,6 +97,7 @@ function Garden({ owner, params }: { owner: Address; params: ReturnType<typeof u
       <MyCrystals
         owner={owner}
         params={params.data}
+        onRetryParams={params.isError ? () => void params.refetch() : undefined}
         heading={listHeading}
         notices={<Notices notices={notices.list} onDismiss={notices.dismiss} />}
         onShattered={(tokenId, text) => {
@@ -115,10 +116,12 @@ function MyCrystals({
   params,
   heading,
   notices,
+  onRetryParams,
   onShattered,
 }: {
   owner: Address;
   params: GardenParams | undefined;
+  onRetryParams: (() => void) | undefined;
   heading: RefObject<HTMLHeadingElement>;
   notices: ReactNode;
   onShattered: (tokenId: bigint, text: string) => void;
@@ -169,7 +172,13 @@ function MyCrystals({
             <ul className="crystal-list" role="list">
               {crystals.data.map((tokenId) => (
                 <li key={tokenId.toString()}>
-                  <CrystalCard tokenId={tokenId} owner={owner} params={params} onShattered={onShattered} />
+                  <CrystalCard
+                    tokenId={tokenId}
+                    owner={owner}
+                    params={params}
+                    onRetryParams={onRetryParams}
+                    onShattered={onShattered}
+                  />
                 </li>
               ))}
             </ul>

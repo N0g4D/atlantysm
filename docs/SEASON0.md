@@ -581,7 +581,9 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
   - **New handles.** Garden gives a crystal new handles whenever its level or MANA may have changed, so a value read
     for an old handle is never shown as the current one. A crystal decrypted before is read again on its own in a quiet
     mode, which checks the permit before every attempt and never asks for one, so that no prompt comes unasked: without
-    a permit the card offers *Decifra di nuovo*.
+    a permit the card offers *Decifra di nuovo*. One prompt the app cannot stop: if the relayer answers that a permit's
+    KMS context was revoked, the SDK signs a new one by itself (`recoverPermits`). It happens only when Zama rotates its
+    keys.
 - **Inputs.** Encrypted inputs are made for `Garden` and the connected account, and sent unchanged with their proof.
   Every attunement takes a fresh one: `attune` refuses an input it has already accepted.
   - The SDK encrypts in a worker. Under `vite dev`, pre-bundling moved the SDK's own `new Worker(new URL(...))` into
@@ -595,7 +597,10 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
     a receipt that must say it succeeded. A transaction the wallet cancels or replaces is a failure; one it speeds up
     is the same call. The button that started a write is disabled from the click, so a double click sends one.
   - What a receipt settles is written into the page at once: a crystal forged joins the list, a crystal shattered
-    leaves it. Reading the list again could reach a node a block behind and show it as it was.
+    leaves it. Sepolia's public endpoint is load-balanced over nodes a block or two apart, so every later read of what
+    a receipt changed (the list, a forged or attuned crystal) is made at the endpoint's head once that head has reached
+    the receipt's block, and asked again until it has (`src/garden/reads.ts`). A node behind would still show a new
+    crystal as missing, or an attuned one with its old handles, which decrypt to the old values.
   - After an attunement the card reads the crystal until its handles change (the endpoint may answer from a node a
     block behind), then decrypts the new level and MANA. A decryption the relayer cannot answer yet
     (`not_ready_for_decryption`, `not_allowed_on_host_acl`, a 503) is asked again after 5 to 30 seconds, six times,
@@ -630,8 +635,8 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
   and writes `packages/app/.env.anvil.local`, which git ignores; `pnpm --filter app dev --mode anvil` then plays on it
   (`src/chain.ts`). The cleartext stack's gateway settings, which the SDK's anvil preset lacks, come from that file,
   written from `@fhevm/host-contracts-cleartext`, so the app depends on no package of the stack. The mode is fixed at
-  build time: a production build holds Sepolia only, and drops the cleartext relayer. T12 and T13 were tried there end
-  to end with a simulated wallet; the stack encrypts nothing, so Sepolia is still the test of the real relayer.
+  build time: a production build holds Sepolia only, and drops the cleartext relayer. The app's end-to-end test plays
+  there (§5); the stack encrypts nothing, so Sepolia is still the test of the real relayer.
 
 ## 5. Tests
 
@@ -680,6 +685,12 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
   holds the cleartext stack: the deployment script, then every call of §2.4, each followed by the checks the round
   makes on Sepolia. It is played three times: with nothing late, with the season ending between the rise and the duel,
   and with a result published too late to count. The local node prices gas as Sepolia did before Glamsterdam.
+- **The app** (`packages/app/scripts/e2e.ts`, `pnpm --filter app e2e`, run by CI). The page of the player's crystals in
+  headless Chrome, against Season 0's Garden on a local anvil with the cleartext stack (§4, "On a local node"), with a
+  simulated wallet that anvil signs for. It checks §4 as a player meets it: nothing decrypted or signed before a click;
+  a reload, another account or another chain showing nothing of what was decrypted; new handles read again without a
+  signature; no gas limit and one transaction per double click; nothing decrypted in IndexedDB; the forge, a refused
+  rise, a rise, a hold, the Arena's lock and the shatter, with the charge and the costs read from Garden.
 - **Mocks are not production.** The test stack computes in cleartext; T09 played a full round on Sepolia (§6).
 
 ## 6. Deployment

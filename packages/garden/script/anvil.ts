@@ -32,7 +32,9 @@ import { PACKAGE_ROOT } from "./lib/chain.ts";
 import { latestDeployment } from "./lib/garden.ts";
 
 const port = Number(process.env.ANVIL_PORT ?? 8545);
-const envFile = resolve(PACKAGE_ROOT, "../app/.env.anvil.local");
+// The app's end-to-end test (packages/app/scripts/e2e.ts) runs a node of its own, and has its settings written
+// elsewhere, so that it never touches those of a node a developer is running.
+const envFile = process.env.ANVIL_ENV_FILE ?? resolve(PACKAGE_ROOT, "../app/.env.anvil.local");
 
 async function main(): Promise<void> {
   if (await portTaken(port)) {
