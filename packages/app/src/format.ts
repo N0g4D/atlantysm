@@ -67,3 +67,42 @@ export function revertName(error: Error): string | undefined {
   const reverted = error.walk((cause) => cause instanceof ContractFunctionRevertedError);
   return reverted instanceof ContractFunctionRevertedError ? reverted.data?.errorName : undefined;
 }
+
+/** The parts of a moment, in the player's own time zone. */
+const momentParts = new Intl.DateTimeFormat("it-IT", {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZoneName: "short",
+});
+
+/**
+ * A moment of the chain, in seconds since 1970, as a sentence says it after "prima delle" or "dalle": "12:34 di
+ * domenica 13 dicembre (CET)", in the player's time zone. "di" and the weekday spare the article, which Italian elides
+ * before some days ("dell'11"). Garden counts seconds, the page minutes: a deadline is rounded down, so that "prima
+ * delle 12:34" is never too late, and the start of something up, so that "dalle 12:35" is never too early.
+ */
+export function formatMoment(seconds: bigint, round: "down" | "up"): string {
+  const minutes = round === "down" ? seconds / 60n : (seconds + 59n) / 60n;
+  const parts = momentParts.formatToParts(new Date(Number(minutes * 60_000n)));
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((each) => each.type === type)?.value ?? "";
+  return `${part("hour")}:${part("minute")} di ${part("weekday")} ${part("day")} ${part("month")} (${part("timeZoneName")})`;
+}
+
+/** A moment of the chain as an ISO date, for `<time dateTime>`: the exact second, where the words round it. */
+export function isoOf(seconds: bigint): string {
+  return new Date(Number(seconds) * 1000).toISOString();
+}
+
+/**
+ * A span of time Garden counts in seconds, in the largest unit that says it exactly: "24 ore", "1 ora", "3 giorni",
+ * "10 minuti". Days only from two, since RULES.md speaks of a lobby's 24 hours.
+ */
+export function formatDuration(seconds: bigint): string {
+  if (seconds >= 2n * 86_400n && seconds % 86_400n === 0n) return counted(seconds / 86_400n, "giorno", "giorni");
+  if (seconds >= 3_600n && seconds % 3_600n === 0n) return counted(seconds / 3_600n, "ora", "ore");
+  if (seconds >= 60n && seconds % 60n === 0n) return counted(seconds / 60n, "minuto", "minuti");
+  return counted(seconds, "secondo", "secondi");
+}

@@ -1,0 +1,26 @@
+/* Opening a lobby: the words, then the crystal and the stake side by side from a tablet up, then the one action. */
+.open-lobby {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.open-lobby > p {
+  max-width: var(--measure);
+}
+
+.open-lobby__form {
+  display: grid;
+  gap: var(--space-4);
+  margin-top: var(--space-2);
+}
+
+@media (min-width: 44rem) {
+  .open-lobby__form {
+    grid-template-columns: minmax(0, 22rem) 10rem;
+    align-items: end;
+  }
+
+  .open-lobby__form .actions {
+    grid-column: 1 / -1;
+  }
+}

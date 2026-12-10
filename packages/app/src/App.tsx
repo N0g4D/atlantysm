@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Footer } from "./components/Footer";
 import { Header } from "./components/Header";
+import { Arena } from "./pages/Arena";
 import { Crystals } from "./pages/Crystals";
 import { Home } from "./pages/Home";
 import { NotFound } from "./pages/NotFound";
@@ -10,6 +11,14 @@ import { PATHS, usePath } from "./router";
 const TITLES: Record<string, string> = {
   [PATHS.home]: "Atlantysm",
   [PATHS.crystals]: "I tuoi cristalli · Atlantysm",
+  [PATHS.arena]: "L'Arena · Atlantysm",
+};
+
+/** The page at each path. */
+const PAGES: Record<string, () => JSX.Element> = {
+  [PATHS.home]: Home,
+  [PATHS.crystals]: Crystals,
+  [PATHS.arena]: Arena,
 };
 
 /** The garden: its header, the page in view, and its footer. */
@@ -29,10 +38,13 @@ export function App() {
     main.current?.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
   }, [path]);
 
+  const Page = PAGES[path] ?? NotFound;
   return (
     <>
       <Header />
-      <main ref={main}>{path === PATHS.home ? <Home /> : path === PATHS.crystals ? <Crystals /> : <NotFound />}</main>
+      <main ref={main}>
+        <Page />
+      </main>
       <Footer />
     </>
   );

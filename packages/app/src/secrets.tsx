@@ -204,7 +204,7 @@ export function useSecrets(): Secrets {
 }
 
 /** How long one request to the relayer may take, its own retries included. */
-const RELAYER_TIMEOUT = 2 * 60_000;
+export const RELAYER_TIMEOUT = 2 * 60_000;
 
 /** The waits before asking again for a value the network has not computed yet, in seconds. */
 const WAITS = [5, 10, 15, 20, 30, 30] as const;
@@ -212,9 +212,10 @@ const WAITS = [5, 10, 15, 20, 30, 30] as const;
 /**
  * A mined receipt does not mean a result is ready (SEASON0.md §4): on Sepolia the coprocessors compute it after the
  * block, and the relayer answers only once it sees the new grant. T09's round found it ready within a block. So a
- * decryption that fails that way is tried again a few times, with the wait shown, before the error is.
+ * decryption that fails that way is tried again a few times, with the wait shown, before the error is. The Arena asks
+ * the same way for a duel's outcome, which anyone may decrypt (`DuelCard`).
  */
-async function decryptWhenReady<T>(request: () => Promise<T>, onStep: (step: RevealStep) => void): Promise<T> {
+export async function decryptWhenReady<T>(request: () => Promise<T>, onStep: (step: RevealStep) => void): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
       return await request();

@@ -17,6 +17,7 @@ import {
   type GardenParams,
 } from "../garden/reads";
 import { sendToGarden, type WriteStep } from "../garden/write";
+import { Link, PATHS } from "../router";
 import { PermitNeededError, ScopeChangedError, useSecrets, type RevealStep } from "../secrets";
 import { Crystal } from "./Crystal";
 import { ElementTag } from "./ElementTag";
@@ -411,8 +412,8 @@ function CrystalBody({
 
       {waiting && (
         <p className="crystal-card__note">
-          Aspetta nell'Arena, nella sfida n. {formatCount(state.openLobby)}: finché la sfida è aperta non si può
-          frantumare né cedere.
+          Aspetta nell'<Link to={PATHS.arena}>Arena</Link>, nella sfida n. {formatCount(state.openLobby)}: finché la
+          sfida è aperta non si può frantumare né cedere.
         </p>
       )}
       {readError && (
@@ -509,7 +510,7 @@ function CrystalBody({
               Frantuma
             </button>
             {shatter.step === "failed" && (
-              <p role="alert">{writeProblem("Frantumazione non riuscita", shatter.error)}</p>
+              <p role="alert">{writeProblem("Frantumazione non riuscita", shatter.error, { costs: "il gas" })}</p>
             )}
           </div>
         )}
@@ -687,7 +688,7 @@ function attuneProblem(error: Error, where: "unsent" | "sealed" | "shown"): stri
   if (where === "shown") {
     return "La scelta è registrata sulla catena, ma il nodo mostra ancora i valori di prima: i nuovi compariranno alla prossima lettura del cristallo, entro un minuto.";
   }
-  if (revertName(error) || isRejection(error)) return writeProblem("Santuario", error);
+  if (revertName(error) || isRejection(error)) return writeProblem("Santuario", error, { costs: "il gas" });
   return `Santuario: ${fragment(describeError(error))}.`;
 }
 

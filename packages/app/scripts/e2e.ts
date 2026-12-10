@@ -1,6 +1,6 @@
 /**
- * The app's end-to-end test: the page of the player's crystals (T12, T13) in a real browser, against Season 0's Garden
- * on a local anvil with Zama's cleartext stack, with a simulated wallet.
+ * The app's end-to-end test: the page of the player's crystals (T12, T13) and the Arena (T14) in a real browser,
+ * against Season 0's Garden on a local anvil with Zama's cleartext stack, with a simulated wallet.
  *
  *     pnpm --filter app e2e
  *
@@ -19,6 +19,10 @@
  * - nothing decrypted reaches IndexedDB;
  * - the forge, the Santuario (a refused rise, a rise, a hold), the Arena's lock and the shatter work, with the charge
  *   and the costs read from Garden;
+ * - in the Arena, two accounts duel up to the publication: a lobby opened within Garden's stake bounds, joined by the
+ *   other account with its crystal, its result published with the KMS proof and found again by the other side, the
+ *   stakes moved in the winner's MANA, a lobby cancelled once its timeout has passed, and a result published too late
+ *   to count for its season, each with the deadline RULES.md §8 sets, read from Garden;
  * - the home's sentence on secrecy, the links, and where the focus goes.
  *
  * The stack encrypts nothing, so this says that the app and Garden agree, not that Zama's relayer answers: that is for
@@ -30,7 +34,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { encodeFunctionData, type Address, type Hex } from "viem";
+import { createPublicClient, encodeFunctionData, http, type Address, type Hex } from "viem";
 import { gardenAbi } from "../src/garden/abi.js";
 
 const APP = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -38,6 +42,8 @@ const GARDEN = resolve(APP, "../garden");
 // Anvil's first two test accounts, published with Foundry: anvil signs for them, and no key is used here.
 const A: Address = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
 const B: Address = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
+// A third, which only watches the Arena.
+const C: Address = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC";
 const CHARGE_TEXT = "Forgia per 0,01 ETH";
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -283,6 +289,21 @@ const HELPERS = `window.__t = {
     return true;
   },
   clickIn: (n, label) => window.__t.click(label, window.__t.card(n)),
+  // The Arena's cards, by the title they carry: "Sfida n. 2", "Duello n. 1".
+  article: (kind, n) => [...document.querySelectorAll("article")]
+    .find((a) => a.querySelector("h3")?.textContent.trim() === kind + " n. " + n),
+  articleText: (kind, n) => window.__t.article(kind, n)?.innerText ?? null,
+  clickAt: (kind, n, label) => window.__t.click(label, window.__t.article(kind, n)),
+  // Types into a field as a player would, so that React sees the change.
+  fill(selector, value) {
+    const field = document.querySelector(selector);
+    if (!field) throw new Error("no field " + selector);
+    const select = field instanceof HTMLSelectElement;
+    const proto = select ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value").set.call(field, value);
+    field.dispatchEvent(new Event(select ? "change" : "input", { bubbles: true }));
+    return true;
+  },
   signatures: () => window.__mockWallet.log.filter((e) => e.method === "eth_signTypedData_v4").length,
   sends: () => window.__mockWallet.log.filter((e) => e.method === "eth_sendTransaction"),
 };`;
@@ -291,10 +312,14 @@ const HELPERS = `window.__t = {
 
 async function play(page: Page, app: string, rpcUrl: string, garden: Address): Promise<void> {
   const rpc = async (method: string, params: unknown[] = []): Promise<any> => {
+    // A node that stops answering fails the step that asked, rather than hanging the run until CI's limit.
     const response = await fetch(rpcUrl, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      signal: AbortSignal.timeout(20_000),
+    }).catch((error) => {
+      throw new Error(`the node did not answer ${method}: ${String(error)}`);
     });
     const body = (await response.json()) as { result?: unknown; error?: { message: string } };
     if (body.error) throw new Error(`${method}: ${body.error.message}`);
@@ -305,8 +330,10 @@ async function play(page: Page, app: string, rpcUrl: string, garden: Address): P
     await rpc("evm_mine");
   };
   // Calls made outside the page, as another of the player's tools would: anvil signs for its unlocked account.
-  const sendAs = async (from: Address, data: Hex) => {
-    const hash = await rpc("eth_sendTransaction", [{ from, to: garden, data, gas: "0x2dc6c0" }]);
+  const sendAs = async (from: Address, data: Hex, value = 0n) => {
+    const hash = await rpc("eth_sendTransaction", [
+      { from, to: garden, data, gas: "0x2dc6c0", value: `0x${value.toString(16)}` },
+    ]);
     const receipt = await waitFor("a receipt", () => rpc("eth_getTransactionReceipt", [hash]));
     if (receipt.status !== "0x1") throw new Error(`${hash} reverted`);
   };
@@ -344,8 +371,8 @@ async function play(page: Page, app: string, rpcUrl: string, garden: Address): P
     `[...document.querySelectorAll(".place h3 a")].map((a) => a.textContent + " " + a.getAttribute("href"))`,
   );
   check(
-    links.join() === "La Forgia /cristalli,Santuario /cristalli",
-    "home: La Forgia and Santuario lead to the page",
+    links.join() === "La Forgia /cristalli,Santuario /cristalli,L'Arena /arena",
+    "home: La Forgia and Santuario lead to the crystals, L'Arena to its page",
     links,
   );
 
@@ -556,6 +583,289 @@ async function play(page: Page, app: string, rpcUrl: string, garden: Address): P
     keys,
   );
   check(!keys.some((key) => key.startsWith("zama:decrypt")), "and no decrypted value", keys);
+
+  await duel(page, app, garden, { rpc, warp, sendAs, signatures, cardText, gasless });
+}
+
+/**
+ * The Arena (T14): A and B duel up to the publication. Each has a crystal of its own, forged outside the page and left to
+ * accrue twelve hours, so both cover the stake and it moves. C, with no crystal, only watches.
+ */
+async function duel(
+  page: Page,
+  app: string,
+  garden: Address,
+  tools: {
+    rpc: (method: string, params?: unknown[]) => Promise<any>;
+    warp: (seconds: number) => Promise<void>;
+    sendAs: (from: Address, data: Hex, value?: bigint) => Promise<void>;
+    signatures: () => Promise<number>;
+    cardText: (n: number) => Promise<string>;
+    gasless: (expected: number, what: string) => Promise<void>;
+  },
+): Promise<void> {
+  const { rpc, warp, sendAs, signatures, cardText, gasless } = tools;
+  const client = createPublicClient({ transport: http(await page.eval<string>("window.__mockWallet.state.rpcUrl")) });
+  const read = <T>(functionName: string, args: readonly unknown[] = []) =>
+    client.readContract({ address: garden, abi: gardenAbi, functionName, args } as never) as Promise<T>;
+  const iso = (seconds: bigint) => new Date(Number(seconds) * 1000).toISOString();
+  const as = (who: Address) =>
+    page.eval(`localStorage.setItem('e2e.account', '${who}'); window.__mockWallet.setAccount('${who}'); 1`);
+  const go = async (label: string, path: string) => {
+    await page.eval(`window.__t.click(${JSON.stringify(label)}, document.querySelector('.site-nav'))`);
+    await page.until(`the page at ${path}`, `location.pathname === '${path}'`);
+  };
+  const text = () => page.eval<string>("window.__t.text()");
+  const article = (kind: "Sfida" | "Duello", n: number) =>
+    page.eval<string | null>(`window.__t.articleText(${JSON.stringify(kind)}, ${n})`);
+  const doubleClick = (kind: "Sfida" | "Duello" | undefined, n: number, label: string) =>
+    page.eval(`(() => {
+      const root = ${kind ? `window.__t.article(${JSON.stringify(kind)}, ${n})` : "document"};
+      const b = window.__t.button(${JSON.stringify(label)}, root);
+      if (!b || b.disabled) throw new Error("no ${label}");
+      b.focus(); b.click(); b.click(); return 1;
+    })()`);
+  const decrypt = async (n: number) => {
+    await page.until(`crystal ${n}`, `window.__t.cardText(${n})?.includes('Decifra')`);
+    await page.eval(`window.__t.clickIn(${n}, 'Decifra')`);
+    await page.until(`crystal ${n} decrypted`, `window.__t.cardText(${n}).includes('di 10')`);
+    return cardText(n);
+  };
+  const elementOf = (card: string) => /Fuoco|Terra|Acqua/.exec(card)?.[0];
+  // RULES.md §7: Fire beats Earth, Earth beats Water, Water beats Fire.
+  const beats: Record<string, string> = { Fuoco: "Terra", Terra: "Acqua", Acqua: "Fuoco" };
+  const [genesis, seasonLength, closeDelay, timeout] = await Promise.all([
+    read<bigint>("GENESIS"),
+    read<bigint>("SEASON_LENGTH"),
+    read<bigint>("SEASON_CLOSE_DELAY"),
+    read<bigint>("LOBBY_TIMEOUT"),
+  ]);
+  const countsUntil = (season: bigint) => genesis + season * seasonLength + closeDelay;
+  const winnerOf = async (duelId: bigint) => {
+    const logs = await client.getContractEvents({
+      address: garden,
+      abi: gardenAbi,
+      eventName: "DuelPublished",
+      args: { duelId },
+      fromBlock: 0n,
+      strict: true,
+    });
+    return logs[0]?.args.winner;
+  };
+
+  // 14. Two crystals, one each, with twelve hours of MANA: crystals n. 3 (A's) and n. 4 (B's).
+  const forge = encodeFunctionData({ abi: gardenAbi, functionName: "forge" });
+  await sendAs(A, forge, 10n ** 16n);
+  await sendAs(B, forge, 10n ** 16n);
+  await warp(12 * 3600);
+
+  // 15. A reads its crystal, then goes to the Arena through the header.
+  await page.load(`${app}/cristalli`);
+  const elementA = elementOf(await decrypt(3));
+  await go("L'Arena", "/arena");
+  check(
+    await page.eval("document.activeElement === document.querySelector('main h1')"),
+    "the Arena: its title takes the focus",
+  );
+  check((await page.eval("document.title")) === "L'Arena · Atlantysm", "the Arena: its title in the tab");
+  await page.until("the Arena's form", "!!document.querySelector('.open-lobby select')");
+  let now = await text();
+  check(
+    now.includes("da 10 a 100 MANA") && now.includes("dopo 24 ore") && now.includes("meno di 1 ora dopo la fine"),
+    "the stake bounds, the lobby timeout and the close delay are read from Garden",
+  );
+  check(now.includes("Nessuna sfida aperta in questo momento."), "no lobby is open yet");
+  const option = await page.eval<string>("document.querySelector('.open-lobby select option')?.textContent ?? ''");
+  check(
+    elementA !== undefined && option.startsWith(`Cristallo n. 3 · ${elementA} · livello 1 · `),
+    "A chooses its crystal by what it decrypted of it",
+    option,
+  );
+
+  // 16. A stake out of bounds is refused before the wallet; then A opens a lobby with a double click.
+  await page.eval("window.__t.fill('.open-lobby input', '5')");
+  await page.eval("window.__t.click('Apri la sfida')");
+  await page.until(
+    "the stake refused",
+    "window.__t.text().includes('La posta va da 10 a 100 MANA, in numeri interi.')",
+  );
+  await gasless(0, "a stake out of bounds");
+  await page.eval("window.__t.fill('.open-lobby input', '20')");
+  await doubleClick(undefined, 0, "Apri la sfida");
+  await page.until(
+    "lobby 2",
+    "window.__t.text().includes('Sfida n. 2 aperta con il cristallo n. 3 e una posta di 20 MANA') && !!window.__t.article('Sfida', 2)",
+  );
+  await sleep(1_500);
+  await gasless(1, "a double click on Apri la sfida");
+  const lobby = await read<{ openedAt: bigint }>("lobbyOf", [2n]);
+  const mine = (await article("Sfida", 2)) ?? "";
+  check(
+    /la tua sfida/i.test(mine) && mine.includes("20 MANA") && mine.includes(elementA!) && !mine.includes("Entra"),
+    "A's lobby: its crystal, its stake, and no way in for A",
+    mine,
+  );
+  check(
+    (await page.eval("window.__t.article('Sfida', 2).querySelector('time')?.dateTime")) ===
+      iso(lobby.openedAt + timeout) && !mine.includes("Annulla la sfida"),
+    "A may cancel it only from LOBBY_TIMEOUT after it opened",
+  );
+  check(
+    (await text()).includes("Tutti i tuoi cristalli aspettano già in una sfida."),
+    "a waiting crystal cannot open another",
+  );
+
+  // 17. B reads its own crystal, and sees A's sealed; it joins with a double click.
+  await as(B);
+  await page.until("B's Arena", "!!window.__t.article('Sfida', 2) && !!document.querySelector('.open-lobby select')");
+  const sealed = (await article("Sfida", 2)) ?? "";
+  check(
+    sealed.includes("Velato") && !/Fuoco|Terra|Acqua/.test(sealed) && !/la tua sfida/i.test(sealed),
+    "B sees A's crystal sealed",
+  );
+  await go("I tuoi cristalli", "/cristalli");
+  const elementB = elementOf(await decrypt(4));
+  await go("L'Arena", "/arena");
+  await page.until("lobby 2 for B", "!!window.__t.button('Entra nella sfida', window.__t.article('Sfida', 2))");
+  await page.eval("window.__t.clickAt('Sfida', 2, 'Entra nella sfida')");
+  await page.until("B's choice", "!!window.__t.article('Sfida', 2).querySelector('select')");
+  check(
+    await page.eval("document.activeElement === window.__t.article('Sfida', 2).querySelector('select')"),
+    "the choice of a crystal takes the focus",
+  );
+  const choice = await page.eval<string>("window.__t.article('Sfida', 2).querySelector('option').textContent");
+  check(choice.startsWith(`Cristallo n. 4 · ${elementB} · livello 1`), "B brings its crystal by its element", choice);
+  check(((await article("Sfida", 2)) ?? "").includes("mette in palio 20 MANA"), "the join says the stake");
+  const signedBefore = await signatures();
+  await doubleClick("Sfida", 2, "Combatti");
+  await page.until(
+    "duel 1",
+    "window.__t.text().includes('Duello n. 1 combattuto') && !window.__t.article('Sfida', 2) && !!window.__t.article('Duello', 1)",
+  );
+  await sleep(1_500);
+  await gasless(2, "an open and a double click on Combatti");
+  check(await page.eval("document.activeElement?.id === 'duelli'"), "after the join the focus is on the duels' title");
+  const season = (await read<{ season: bigint }>("duelOf", [1n])).season;
+  const pending = (await article("Duello", 1)) ?? "";
+  check(
+    new RegExp(`stagione ${season}\\b`, "i").test(pending) &&
+      pending.includes("tuo · è entrato") &&
+      pending.includes(elementB!) &&
+      pending.includes("Velato") &&
+      pending.includes("20 MANA") &&
+      pending.includes(`Conta per la stagione ${season} se il risultato è pubblicato prima delle`),
+    "B's duel: its crystal and A's sealed one, the stake, and its deadline",
+    pending,
+  );
+  check(
+    (await page.eval("window.__t.article('Duello', 1).querySelector('time')?.dateTime")) === iso(countsUntil(season)),
+    "the deadline is SEASON_CLOSE_DELAY after the season's end (RULES.md §8)",
+  );
+
+  // 18. C, who has no crystal, sees the duel among those anyone may publish.
+  await as(C);
+  await page.until(
+    "C's Arena",
+    "window.__t.text().includes('I tuoi cristalli non hanno ancora combattuto.') && !!window.__t.article('Duello', 1)",
+  );
+  now = await text();
+  const forC = (await article("Duello", 1)) ?? "";
+  check(
+    now.includes("I tuoi cristalli non hanno ancora combattuto.") &&
+      forC.includes("Pubblica il risultato") &&
+      !/Fuoco|Terra|Acqua|tuo/.test(forC),
+    "C has no duel of its own, and may publish B's, both crystals sealed",
+    { forC, now },
+  );
+
+  // 19. B publishes with a double click: no signature, one transaction, the winner by the rules.
+  await as(B);
+  await page.until("B's duel", "!!window.__t.button('Pubblica il risultato', window.__t.article('Duello', 1))");
+  await doubleClick("Duello", 1, "Pubblica il risultato");
+  await page.until("the result", "/ha (vinto|perso) il duello/.test(window.__t.articleText('Duello', 1))", 60_000);
+  await sleep(1_500);
+  await gasless(3, "an open, a join and a double click on Pubblica");
+  check((await signatures()) === signedBefore, "joining and publishing ask for no signature");
+  const winner = await winnerOf(1n);
+  const bWon = winner === 4n;
+  check(
+    ((await article("Duello", 1)) ?? "").includes(`Il tuo cristallo n. 4 ha ${bWon ? "vinto" : "perso"} il duello.`) &&
+      (await text()).includes(`Risultato del duello n. 1 pubblicato: ha vinto il cristallo n. ${winner}.`),
+    "the published result is the one on the chain",
+  );
+  if (elementA !== elementB) {
+    check(bWon === (beats[elementB!] === elementA), `${elementB} against ${elementA}: the winner by RULES.md §7`);
+  }
+  check(
+    await page.eval("document.activeElement === window.__t.article('Duello', 1).querySelector('h3')"),
+    "after the publication the focus is on the duel's title",
+  );
+  const score = await read<{ wins: number }>("scoreOf", [season, winner]);
+  check(score.wins === 1, "published in time, it counts for its season");
+
+  // 20. B sees the stakes moved in its own balance: both covered 20, so the winner took both.
+  await go("I tuoi cristalli", "/cristalli");
+  const after = await decrypt(4);
+  check(
+    after.includes(bWon ? "1 vittoria" : "1 sconfitta") && new RegExp(`MANA\\s*${bWon ? 70 : 30}\\b`).test(after),
+    "B's crystal: its record, and the stake moved in its MANA",
+    after,
+  );
+
+  // 21. A finds the result too, read from the chain, and cancels a lobby once its timeout has passed.
+  await as(A);
+  await go("L'Arena", "/arena");
+  await page.until("A's result", "/ha (vinto|perso) il duello/.test(window.__t.articleText('Duello', 1) ?? '')");
+  check(
+    ((await article("Duello", 1)) ?? "").includes(`Il tuo cristallo n. 3 ha ${bWon ? "perso" : "vinto"} il duello.`),
+    "A reads the result from the chain",
+  );
+  await page.until("A's form", "!!document.querySelector('.open-lobby select')");
+  await page.eval("window.__t.click('Apri la sfida')");
+  await page.until("lobby 3", "!!window.__t.article('Sfida', 3)");
+  check(!((await article("Sfida", 3)) ?? "").includes("Annulla la sfida"), "a lobby cannot be cancelled at once");
+  await warp(24 * 3600 + 60);
+  await page.load(`${app}/arena`);
+  await page.until("the cancel", "!!window.__t.button('Annulla la sfida', window.__t.article('Sfida', 3))");
+  await page.eval("window.__t.clickAt('Sfida', 3, 'Annulla la sfida')");
+  await page.until(
+    "lobby 3 cancelled",
+    "window.__t.text().includes('Sfida n. 3 annullata') && !window.__t.article('Sfida', 3) && !!document.querySelector('.open-lobby select')",
+  );
+  await gasless(1, "a cancel");
+  check(await page.eval("document.activeElement?.id === 'sfide'"), "after a cancel the focus is on the lobbies' title");
+
+  // 22. A result published after its deadline counts only in the records: a second duel, left until its season is
+  // closable.
+  await page.eval("window.__t.click('Apri la sfida')");
+  await page.until("lobby 4", "!!window.__t.article('Sfida', 4)");
+  await as(B);
+  await page.until("lobby 4 for B", "!!window.__t.button('Entra nella sfida', window.__t.article('Sfida', 4))");
+  await page.eval("window.__t.clickAt('Sfida', 4, 'Entra nella sfida')");
+  await page.until("B's second choice", "!!window.__t.button('Combatti', window.__t.article('Sfida', 4))");
+  await page.eval("window.__t.clickAt('Sfida', 4, 'Combatti')");
+  await page.until("duel 2", "!!window.__t.article('Duello', 2)");
+  const late = (await read<{ season: bigint }>("duelOf", [2n])).season;
+  const head = await rpc("eth_getBlockByNumber", ["latest", false]);
+  await warp(Number(countsUntil(late) - BigInt(head.timestamp)) + 60);
+  await page.load(`${app}/arena`);
+  await page.until("duel 2 late", "(window.__t.articleText('Duello', 2) ?? '').includes('è scaduto alle')");
+  check(
+    ((await article("Duello", 2)) ?? "").includes(`Il termine per la stagione ${late} è scaduto alle`) &&
+      (await page.eval("window.__t.article('Duello', 2).querySelector('time')?.dateTime")) === iso(countsUntil(late)),
+    "past its deadline, the duel says it counts only in the records",
+  );
+  const records = await read<[number, number]>("recordOf", [4n]);
+  await page.eval("window.__t.clickAt('Duello', 2, 'Pubblica il risultato')");
+  await page.until("the late result", "/ha (vinto|perso) il duello/.test(window.__t.articleText('Duello', 2))", 60_000);
+  const lateWinner = await winnerOf(2n);
+  const lateScore = await read<{ wins: number; losses: number }>("scoreOf", [late, lateWinner]);
+  const recordsAfter = await read<[number, number]>("recordOf", [4n]);
+  check(
+    lateScore.wins === 0 && recordsAfter[0] + recordsAfter[1] === records[0] + records[1] + 1,
+    "published late, it counts in the records and not for its season",
+  );
+  await gasless(1, "a late publication");
 }
 
 async function screenshots(page: Page, folder: string): Promise<void> {

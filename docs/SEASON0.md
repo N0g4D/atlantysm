@@ -551,8 +551,8 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
 ## 4. Client
 
 - **Pages**, in Italian, each at a path of its own: the player's crystals (`/cristalli`), where La Forgia and the
-  Santuario share one page (T12, T13), L'Arena and Classifica. The home view is the Monolith: live crystals, charges
-  held, the current season and its countdown.
+  Santuario share one page (T12, T13), L'Arena (`/arena`, T14) and Classifica. The home view is the Monolith: live
+  crystals, charges held, the current season and its countdown.
   - The router is the app's own few lines (`src/router.tsx`): a library would make pnpm resolve the frozen MVP's
     packages again (§3, the lockfile). Vite answers every path with the page in development and preview; Vercel needs a
     rewrite to `index.html` (T16).
@@ -608,11 +608,30 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
     with the wait on the page. A refused signature, another chain or a disconnected wallet are never retried.
   - Only the owner learns what an attunement did, from the level before and after: a rise, a rise refused for lack of
     MANA or at the maximum, or a hold. The card says it, and nothing else does.
-- **Publishing.** For a pending duel, the app fetches the public decryption and its proof through the SDK and
-  calls `publish`. Any visitor can do it. A result counts for its season only if published within
-  `SEASON_CLOSE_DELAY` of the season's end, so Classifica shows that deadline next to the countdown, and marks a past
-  season's pending result as counting only in the records once the deadline has passed.
+- **The Arena** (T14) lists the open lobbies, opens one with a crystal of the player's that is not waiting and a stake
+  within `MIN_STAKE` and `MAX_STAKE`, cancels the player's own once `LOBBY_TIMEOUT` has passed, and joins another
+  player's with one of the player's crystals, after asking which. It lists the duels of the crystals the player holds,
+  and every other duel waiting for its result. A visitor without a wallet sees the lobbies and the pending duels.
+  - Nothing in the Arena decrypts a player's secret or asks for a permit. A crystal shows its element there only if the
+    account has decrypted it in this session (`secrets.tsx`), on the page of its crystals; every other is sealed. The
+    choice of a crystal names what the player has decrypted of it, since the crystal is the move.
+  - The results of other players' duels are not listed: that feed waits until after the submission (TASKS.md, M2).
+- **Publishing.** For a pending duel, the app reads the outcome's handle from `duelOf`, fetches its public decryption
+  and the KMS proof through the SDK (`decryptPublicValues`, asked again while the relayer says it is not ready), and
+  calls `publish`. Any visitor with a wallet can do it, with no permit and no signature but the transaction's.
+  - A result counts for its season only if published before `SEASON_CLOSE_DELAY` after the season's end (RULES.md §8).
+    Next to every pending duel the Arena says until when, rounded down to the minute in the player's time zone, and
+    once the chain's time has passed it, that a result published now counts only in the records. The chain's time is
+    its latest block's, read every 20 seconds: Garden judges by it, not by the player's clock. Classifica (T15) shows
+    the deadline next to the season's countdown.
 - **Reads** go through view functions. There is no indexer in Season 0.
+  - The Arena reads the open lobbies with `openLobbies` and `lobbyOf`, and every duel with `duelOf`, every 20 seconds,
+    and from a receipt's block on after the player's own writes, as the crystals are.
+  - The one exception is a published duel's winner, which Garden keeps only in its `DuelPublished` event. The app looks
+    for the player's published duels by id with `eth_getLogs`, from the start of the earliest one's season, in ranges of
+    10,000 blocks: Sepolia's public endpoint refuses 50,000. The first block is bounded without asking for it, since
+    Sepolia makes at most one block per 12-second slot; on a local node the search starts at 0. A result is public and
+    never changes, so it is read once, and a result the page published itself comes from its receipt.
 - **Garden's address** comes from `VITE_GARDEN_ADDRESS`, never from the code: a fix is a new deployment (§2), and
   pointing the app at it changes a setting. For development, `packages/app/.env.example` holds Season 0's Garden, as
   `docs/season0-deployment.md` records it: copy it to `.env`, which git ignores, as in `packages/contracts`. On Vercel
@@ -692,6 +711,12 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
   a reload, another account or another chain showing nothing of what was decrypted; new handles read again without a
   signature; no gas limit and one transaction per double click; nothing decrypted in IndexedDB; the forge, a refused
   rise, a rise, a hold, the Arena's lock and the shatter, with the charge and the costs read from Garden.
+  - In the Arena two accounts duel up to the publication, and a third only watches. A stake out of bounds is refused
+    before the wallet; a lobby is opened, sealed for the other account, joined, and its result published with no
+    signature and found again by the creator from the chain. The winner is the one `RULES.md` §7 gives for the two
+    elements, its season counts it, and the stake moved in the challenger's MANA. A lobby is cancelled only once its
+    timeout has passed, and a result published after its deadline counts only in the records. Each deadline shown is
+    checked against Garden's parameters.
 - **Mocks are not production.** The test stack computes in cleartext; T09 played a full round on Sepolia (§6).
 
 ## 6. Deployment
