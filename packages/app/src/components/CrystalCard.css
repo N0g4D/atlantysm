@@ -1,0 +1,123 @@
+/*
+ * A crystal of the player's, on one of the garden's small white tables: its stage and name, its facts, then what can be
+ * done with it. Sealed until decrypted: the dodecahedron and "Velato", whatever its element (DESIGN.md §5).
+ */
+.crystal-card {
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+}
+
+.crystal-card__head {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.crystal-card__name {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+}
+
+/* The facts sit in the garden's sunk wells: level, MANA and the public record, each a label over its value. */
+.crystal-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.crystal-facts > div {
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-sunk);
+}
+
+.crystal-facts dt {
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  color: var(--color-ink-soft);
+}
+
+.crystal-facts dd {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: lining-nums tabular-nums;
+  line-height: var(--leading-snug);
+}
+
+/* The record has words in it, so it is set as text. */
+.crystal-facts > div:last-child dd {
+  font-size: var(--text-sm);
+}
+
+/* A secret the viewer has not read: said in words, in the soft ink, never as an empty value. */
+.crystal-facts__sealed {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  font-style: italic;
+  color: var(--color-ink-soft);
+}
+
+.crystal-card__note {
+  font-size: var(--text-sm);
+  color: var(--color-ink-soft);
+}
+
+/* The name of a sealed crystal, written like an element's (ElementTag) in the frosted glass of the sealed solid. */
+.sealed-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2em 0.75em;
+  border: 1px solid var(--color-line-soft);
+  border-radius: var(--radius-pill);
+  background: var(--sealed-tint);
+  color: var(--color-ink-soft);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  letter-spacing: 0.02em;
+  line-height: 1.4;
+}
+
+/* ── The Santuario ────────────────────────────────────────────────────────────────────────────────────────── */
+
+.sanctuary {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-hairline);
+}
+
+/* What the attunement did: words the owner alone reads, on the garden's glass. */
+.sanctuary__outcome {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-glass);
+  font-weight: var(--weight-semibold);
+}
+
+.sanctuary__note {
+  font-size: var(--text-sm);
+}
+
+/* ── Shattering ───────────────────────────────────────────────────────────────────────────────────────────── */
+
+/* Shattering comes last, apart from the rest, and asks again before it goes. */
+.crystal-card__footer {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-hairline);
+}
+
+.shatter-confirm {
+  display: grid;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+}

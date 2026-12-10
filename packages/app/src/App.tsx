@@ -1,16 +1,39 @@
-import { Season } from "./components/Season";
-import { Wallet } from "./components/Wallet";
+import { useEffect, useRef } from "react";
+import { Footer } from "./components/Footer";
+import { Header } from "./components/Header";
+import { Crystals } from "./pages/Crystals";
+import { Home } from "./pages/Home";
+import { NotFound } from "./pages/NotFound";
+import { PATHS, usePath } from "./router";
 
-/** The scaffold of T10: a wallet on Sepolia, and the season Garden is in. The pages follow T11's visual identity. */
+/** The title of each page, for the browser's tab and history. */
+const TITLES: Record<string, string> = {
+  [PATHS.home]: "Atlantysm",
+  [PATHS.crystals]: "I tuoi cristalli · Atlantysm",
+};
+
+/** The garden: its header, the page in view, and its footer. */
 export function App() {
+  const path = usePath();
+  const main = useRef<HTMLElement>(null);
+  const first = useRef(true);
+
+  useEffect(() => {
+    document.title = TITLES[path] ?? "Pagina non trovata · Atlantysm";
+    // After a move within the app, a screen reader starts again from the new page's title, as after a page load.
+    // On the first load the browser has already put it there.
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    main.current?.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
+  }, [path]);
+
   return (
-    <main className="app">
-      <header>
-        <h1>Atlantysm</h1>
-        <p className="tagline">Cristalli confidenziali su Sepolia</p>
-      </header>
-      <Wallet />
-      <Season />
-    </main>
+    <>
+      <Header />
+      <main ref={main}>{path === PATHS.home ? <Home /> : path === PATHS.crystals ? <Crystals /> : <NotFound />}</main>
+      <Footer />
+    </>
   );
 }

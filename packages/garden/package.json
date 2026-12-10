@@ -9,6 +9,7 @@
     "test": "forge test && tsc --noEmit && tsx script/local.ts",
     "round": "tsx script/round.ts",
     "round:local": "tsx script/local.ts",
+    "anvil": "tsx script/anvil.ts",
     "round:recover": "tsx script/round.ts --recover",
     "record": "tsx script/round.ts --record"
   },

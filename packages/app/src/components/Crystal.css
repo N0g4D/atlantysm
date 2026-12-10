@@ -1,0 +1,100 @@
+.crystal {
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+
+/* One line for every face, the banner's, as thick at 24px as at 240px. */
+.crystal__face {
+  stroke: var(--color-line);
+  stroke-width: var(--stroke-art);
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.crystal__face--glint {
+  fill: var(--facet-glint);
+}
+
+.crystal__face--light {
+  fill: var(--facet-light);
+}
+
+.crystal__face--base {
+  fill: var(--facet-base);
+}
+
+.crystal__face--deep {
+  fill: var(--facet-deep);
+}
+
+/* The element picks the facets; the drawing stays the same. */
+.crystal--fire {
+  --facet-glint: var(--fire-glint);
+  --facet-light: var(--fire-light);
+  --facet-base: var(--fire);
+  --facet-deep: var(--fire-deep);
+}
+
+.crystal--earth {
+  --facet-glint: var(--earth-glint);
+  --facet-light: var(--earth-light);
+  --facet-base: var(--earth);
+  --facet-deep: var(--earth-deep);
+}
+
+.crystal--water {
+  --facet-glint: var(--water-glint);
+  --facet-light: var(--water-light);
+  --facet-base: var(--water);
+  --facet-deep: var(--water-deep);
+}
+
+.crystal--sealed {
+  --facet-glint: var(--sealed-glint);
+  --facet-light: var(--sealed-light);
+  --facet-base: var(--sealed);
+  --facet-deep: var(--sealed-deep);
+}
+
+/*
+ * A crystal on its own stage, tinted with its element, over a flat shadow like the Monolith's on its plinth: the way a
+ * card shows the crystal it is about. The stage is square unless its card says otherwise, and the crystal takes 62% of
+ * its width, a little above the centre so that it floats over its shadow.
+ */
+.crystal-stage {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border-radius: var(--radius-md);
+  /* A hard-edged radial gradient: one flat ellipse, no blur, as the banner draws its shadows. */
+  background:
+    radial-gradient(ellipse 30% 6% at 50% 86%, var(--stage-shadow) 98%, transparent 100%),
+    var(--stage);
+}
+
+.crystal-stage .crystal {
+  width: 62%;
+  height: auto;
+  margin-bottom: 8%;
+}
+
+.crystal-stage--fire {
+  --stage: var(--fire-tint);
+  --stage-shadow: color-mix(in srgb, var(--fire-light) 55%, transparent);
+}
+
+.crystal-stage--earth {
+  --stage: var(--earth-tint);
+  --stage-shadow: color-mix(in srgb, var(--earth-light) 55%, transparent);
+}
+
+.crystal-stage--water {
+  --stage: var(--water-tint);
+  --stage-shadow: color-mix(in srgb, var(--water-light) 55%, transparent);
+}
+
+.crystal-stage--sealed {
+  --stage: var(--sealed-tint);
+  --stage-shadow: var(--sealed);
+}

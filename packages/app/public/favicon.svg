@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 -2 64 104">
+  <!-- The Monolith's crystal (src/components/Monolith.tsx), with the tokens' colours written out: a favicon sees no CSS. -->
+  <g stroke="#3234af" stroke-width="3.5" stroke-linejoin="round">
+    <polygon fill="#d9d3fb" points="50,2 25.1,51.4 56.7,55.2"/>
+    <polygon fill="#b4eef0" points="56.7,55.2 74.9,48.6 50,2"/>
+    <polygon fill="#b9a4f2" points="56.7,55.2 25.1,51.4 50,98"/>
+    <polygon fill="#8fa9f5" points="50,98 74.9,48.6 56.7,55.2"/>
+  </g>
+</svg>

@@ -9,7 +9,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json && tsx scripts/abi.ts --check",
-    "abi": "tsx scripts/abi.ts"
+    "abi": "tsx scripts/abi.ts",
+    "e2e": "tsx scripts/e2e.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.101.4",

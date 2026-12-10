@@ -1,0 +1,39 @@
+/* La Forgia: the sealed crystal on its stage, then the words and the one action, side by side from a tablet up. */
+.forge {
+  display: grid;
+  gap: var(--space-5);
+  padding: var(--space-3);
+}
+
+.forge__stage {
+  width: min(100%, 8rem);
+  justify-self: center;
+}
+
+.forge__text {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+  padding: 0 var(--space-3) var(--space-3);
+}
+
+.forge__text > p:not(.eyebrow) {
+  max-width: var(--measure);
+}
+
+@media (min-width: 44rem) {
+  .forge {
+    grid-template-columns: 12rem minmax(0, 1fr);
+    align-items: center;
+    column-gap: var(--space-6);
+  }
+
+  .forge__stage {
+    width: 100%;
+  }
+
+  .forge__text {
+    padding: var(--space-3) var(--space-3) var(--space-3) 0;
+  }
+}
+

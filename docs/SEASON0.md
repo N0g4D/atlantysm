@@ -8,7 +8,7 @@
 | Path | What it is |
 |---|---|
 | `packages/garden` | Foundry project. `Garden.sol` implements every rule of `RULES.md` and holds every encrypted value. |
-| `packages/garden/script` | `Deploy.s.sol` deploys Garden. `round.ts` plays the scripted round of T09 on Sepolia, and `local.ts` plays it on a local node (§6). The keeper (T17) will publish duels and close seasons from here. A result counts for its season only if published within `SEASON_CLOSE_DELAY` of the season's end, so the keeper publishes a season's duels before then. |
+| `packages/garden/script` | `Deploy.s.sol` deploys Garden. `round.ts` plays the scripted round of T09 on Sepolia, and `local.ts` plays it on a local node (§6). `anvil.ts` serves Season 0's Garden on a local node for the app (§4). The keeper (T17) will publish duels and close seasons from here. A result counts for its season only if published within `SEASON_CLOSE_DELAY` of the season's end, so the keeper publishes a season's duels before then. |
 | `packages/app` | The React client: Vite, wagmi, viem and Zama's React SDK. UI copy is Italian. It takes Garden's ABI from the build and Garden's address from the environment (§4). |
 | `packages/contracts`, `packages/client` | The MUD MVP. Frozen: no new work, and not deployed for Season 0. Its notes (`docs/architecture.md`, `docs/tasks/`, `deploy_instructions.md`) describe the MVP only. |
 
@@ -550,14 +550,64 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
 
 ## 4. Client
 
-- **Pages**, in Italian: La Forgia, Santuario, L'Arena, Classifica. The home view is the Monolith: live crystals,
-  charges held, the current season and its countdown.
+- **Pages**, in Italian, each at a path of its own: the player's crystals (`/cristalli`), where La Forgia and the
+  Santuario share one page (T12, T13), L'Arena and Classifica. The home view is the Monolith: live crystals, charges
+  held, the current season and its countdown.
+  - The router is the app's own few lines (`src/router.tsx`): a library would make pnpm resolve the frozen MVP's
+    packages again (§3, the lockfile). Vite answers every path with the page in development and preview; Vercel needs a
+    rewrite to `index.html` (T16).
+- **Visual identity** (T11): [`DESIGN.md`](DESIGN.md). Every page takes its colours, type and spacing from the tokens
+  in `packages/app/src/styles/tokens.css`, draws crystals with `Crystal` (sealed until the player decrypts one) and
+  writes elements with `ElementTag`. The fonts are served by the app itself, not by a CDN.
 - **Secrets on request.** A player's element, level and MANA are decrypted on a click, after the wallet signs a
   permit, never on page load. Everything decrypted is cleared when the account or chain changes.
+  - **The permit.** `Decifra` asks for one only when none covers Garden (`sdk.permits.hasPermit`, then
+    `grantPermit`): an EIP-712 signature, not a transaction, for every crystal of the account. It lasts a day
+    (`permitTTL`), where the SDK's default is thirty: the transport key it goes with sits in IndexedDB unencrypted. The
+    SDK wipes the previous account's key and permits when the account changes or disconnects, and keeps them across a
+    change of chain.
+  - **What is decrypted** lives in memory only (`src/secrets.tsx`), kept by handle under the account, the chain and
+    Garden it was decrypted for; the page shows only those of the current ones, and drops them all when any changes.
+    The page that holds them is keyed by account and chain too, so a card's own state (what an attunement did) goes
+    with it. A reload forgets everything.
+  - **A decryption belongs to the click that asked for it.** It takes the wallet's session when the player clicks, and
+    stops before its next step once the wallet has changed, even back to the same account: it never asks a permit of
+    another account, nor shows what it read on a card nobody clicked. Cards that ask at once share one permit prompt.
+  - **The SDK's own cache.** The SDK keeps every value it decrypts in the storage of its permits, IndexedDB in a
+    browser, so a crystal's MANA would stay on disk across reloads. The app gives it a storage that sends those keys
+    (`zama:decrypt…`) to memory (`providers.tsx`).
+  - **Before decrypting**, the card reads the crystal again: the SDK asks for the permit before it checks the ACL, so a
+    crystal sold since the last read would cost a signature for nothing.
+  - **New handles.** Garden gives a crystal new handles whenever its level or MANA may have changed, so a value read
+    for an old handle is never shown as the current one. A crystal decrypted before is read again on its own in a quiet
+    mode, which checks the permit before every attempt and never asks for one, so that no prompt comes unasked: without
+    a permit the card offers *Decifra di nuovo*. One prompt the app cannot stop: if the relayer answers that a permit's
+    KMS context was revoked, the SDK signs a new one by itself (`recoverPermits`). It happens only when Zama rotates its
+    keys.
 - **Inputs.** Encrypted inputs are made for `Garden` and the connected account, and sent unchanged with their proof.
   Every attunement takes a fresh one: `attune` refuses an input it has already accepted.
+  - The SDK encrypts in a worker. Under `vite dev`, pre-bundling moved the SDK's own `new Worker(new URL(...))` into
+    Vite's deps cache, where the worker answered 504, and the SDK encrypted on the page thread, which froze for about
+    three seconds. The app now spawns the same worker from its own source (`web({ offloadWorker })`, the SDK's way out
+    for Vite), which Vite rewrites in development and emits once in the build.
 - **Waiting is a state.** A mined receipt does not mean a result is ready. Every write shows a pending state until
   the new values decrypt, and errors are shown, not swallowed.
+  - A write is simulated first through the app's endpoint, so a call Garden refuses fails with Garden's own error,
+    in Italian, before the wallet asks anything (`src/garden/write.ts`, `errors.ts`). Then the wallet, the block, and
+    a receipt that must say it succeeded. A transaction the wallet cancels or replaces is a failure; one it speeds up
+    is the same call. The button that started a write is disabled from the click, so a double click sends one.
+  - What a receipt settles is written into the page at once: a crystal forged joins the list, a crystal shattered
+    leaves it. Sepolia's public endpoint is load-balanced over nodes a block or two apart, so every later read of what
+    a receipt changed (the list, a forged or attuned crystal) is made at the endpoint's head once that head has reached
+    the receipt's block, and asked again until it has (`src/garden/reads.ts`). A node behind would still show a new
+    crystal as missing, or an attuned one with its old handles, which decrypt to the old values.
+  - After an attunement the card reads the crystal from the receipt's block on, then decrypts the new level and MANA.
+    Should the read still give the old handles, the card says so, keeps the Santuario disabled, and takes the new
+    values from its next read, within a minute. A decryption the relayer cannot answer yet
+    (`not_ready_for_decryption`, `not_allowed_on_host_acl`, a 503) is asked again after 5 to 30 seconds, six times,
+    with the wait on the page. A refused signature, another chain or a disconnected wallet are never retried.
+  - Only the owner learns what an attunement did, from the level before and after: a rise, a rise refused for lack of
+    MANA or at the maximum, or a hold. The card says it, and nothing else does.
 - **Publishing.** For a pending duel, the app fetches the public decryption and its proof through the SDK and
   calls `publish`. Any visitor can do it. A result counts for its season only if published within
   `SEASON_CLOSE_DELAY` of the season's end, so Classifica shows that deadline next to the countdown, and marks a past
@@ -571,8 +621,8 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
 - **Garden's ABI** comes from the build. `pnpm --filter app abi` writes it to `packages/app/src/garden/abi.ts` from
   `packages/garden/out`. It is committed, so that a build of the app needs no Foundry, and the package's test fails
   while the file and the build differ.
-- **Gas.** No transaction carries a gas limit: the wallet asks its node, which prices Glamsterdam (§6). On Sepolia a
-  `forge` takes 1.77 million gas and a `joinLobby` 2.17 million.
+- **Gas.** No transaction carries a gas limit: viem sends `eth_sendTransaction` without one, and the wallet asks its
+  node, which prices Glamsterdam (§6). On Sepolia a `forge` takes 1.77 million gas and a `joinLobby` 2.17 million.
 - **The wallet** is the browser's own, `window.ethereum`, through wagmi's injected connector.
   - wagmi 2 restores a saved connection by waiting on each wallet's `eth_accounts`, with no timeout. In T10's browser,
     an extension announced a provider over EIP-6963 that never answers, and the restore never ended. So wagmi does not
@@ -580,7 +630,14 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
   - Only a connection the wallet has confirmed counts (`status` is `connected`). During the restore wagmi 2 already
     reports the saved address as connected, so the page offers the button until the wallet answers.
 - **Headers.** Vercel serves the app with the COOP and COEP headers that let the FHE backend run multithreaded.
-  Check that the wallet connectors still work with them before keeping them.
+  Check that the wallet connectors still work with them before keeping them. Without them an encryption takes about
+  six seconds once the keys are loaded (T13, in Chrome).
+- **On a local node.** `pnpm --filter garden anvil` starts an anvil with Zama's cleartext stack and Season 0's Garden,
+  and writes `packages/app/.env.anvil.local`, which git ignores; `pnpm --filter app dev --mode anvil` then plays on it
+  (`src/chain.ts`). The cleartext stack's gateway settings, which the SDK's anvil preset lacks, come from that file,
+  written from `@fhevm/host-contracts-cleartext`, so the app depends on no package of the stack. The mode is fixed at
+  build time: a production build holds Sepolia only, and drops the cleartext relayer. The app's end-to-end test plays
+  there (§5); the stack encrypts nothing, so Sepolia is still the test of the real relayer.
 
 ## 5. Tests
 
@@ -629,6 +686,12 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
   holds the cleartext stack: the deployment script, then every call of §2.4, each followed by the checks the round
   makes on Sepolia. It is played three times: with nothing late, with the season ending between the rise and the duel,
   and with a result published too late to count. The local node prices gas as Sepolia did before Glamsterdam.
+- **The app** (`packages/app/scripts/e2e.ts`, `pnpm --filter app e2e`, run by CI). The page of the player's crystals in
+  headless Chrome, against Season 0's Garden on a local anvil with the cleartext stack (§4, "On a local node"), with a
+  simulated wallet that anvil signs for. It checks §4 as a player meets it: nothing decrypted or signed before a click;
+  a reload, another account or another chain showing nothing of what was decrypted; new handles read again without a
+  signature; no gas limit and one transaction per double click; nothing decrypted in IndexedDB; the forge, a refused
+  rise, a rise, a hold, the Arena's lock and the shatter, with the charge and the costs read from Garden.
 - **Mocks are not production.** The test stack computes in cleartext; T09 played a full round on Sepolia (§6).
 
 ## 6. Deployment
@@ -673,7 +736,9 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
 - Alessio deploys, or gives an explicit go-ahead. Private keys never enter the repository.
 - **Locally.** `pnpm --filter garden round:local` starts an anvil, puts Zama's cleartext stack on it
   (`script/LocalStack.s.sol`), deploys the round's Garden with the deployment script and plays the round with the same
-  code. It takes seconds: a local node is moved through time where Sepolia is waited for.
+  code. It takes seconds: a local node is moved through time where Sepolia is waited for. `pnpm --filter garden anvil`
+  does the same with Season 0's Garden and keeps the node running for the app (§4); typing a number of hours moves it
+  forward.
 - **What the tests cannot show** (T08's review, F5). The HCU in §2.6 comes from the test stack's own host contracts
   (`@fhevm/forge` 0.13.1: FHEVMExecutor v0.5.0, HCULimit v0.3.0, ACL v0.4.0). On Sepolia, T09 checks:
   - the versions the host contracts report (`getVersion()`);

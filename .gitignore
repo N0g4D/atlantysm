@@ -28,3 +28,5 @@ promo_links.csv
 *.txt
 # ...but not Forge's remappings: a Foundry package does not compile without its remappings.txt.
 !remappings.txt
+# ...nor the fonts' licences: the SIL Open Font License must travel with the fonts the app serves.
+!packages/app/src/assets/fonts/*-OFL.txt

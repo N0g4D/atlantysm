@@ -13,6 +13,7 @@ and change it only to keep CI green.
 - `docs/SEASON0.md` — the binding technical design: the encrypted logic, the rules every change follows, and the
   toolchain.
 - `docs/TASKS.md` — the backlog. Work comes from there, in order.
+- `docs/DESIGN.md` — the visual identity. Every page of the app follows it.
 
 ## FHEVM knowledge
 
@@ -32,14 +33,19 @@ and memory is not a source.
 ## Commands
 
 Node 24, pnpm 9, Foundry 1.7.1. The app's test reads Garden's build, so it runs after `pnpm --filter garden build`.
+`pnpm --filter garden anvil` serves a Garden on a local node until it is stopped, for `pnpm --filter app dev --mode
+anvil` (`SEASON0.md` §4).
 
 ```bash
 pnpm install
 pnpm --filter garden build
 pnpm --filter garden test
 pnpm --filter app dev
+pnpm --filter garden anvil
+pnpm --filter app dev --mode anvil
 pnpm --filter app build
 pnpm --filter app test
+pnpm --filter app e2e
 ```
 
 ## How to work
