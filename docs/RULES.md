@@ -9,7 +9,7 @@ Atlantysm is the Ethereum of the alchemists. At the centre of a garden stands th
 Ethereum. Every crystal forged around it leaves its charge inside the Monolith, and the Monolith radiates
 energy, **MANA**, back to every crystal in equal shares. Alchemists spend that energy to make their crystals
 stronger in the **Sanctuary** and wager it against one another in the **Arena**. The garden keeps the score;
-what each crystal really is stays a secret between the crystal and its owner.
+a crystal's level and MANA are read only by its owner, and its element also by those who owned it before (§3).
 
 Two laws hold the world together:
 

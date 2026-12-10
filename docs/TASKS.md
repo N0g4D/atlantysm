@@ -56,12 +56,12 @@ request ticks its task here.
   with a short season for the round, and make the checks in `SEASON0.md` §6. Record the addresses and transaction
   hashes in `docs/season0-deployment.md`. Alessio deploys, or gives the go-ahead.
 
-## M2 — The app (live on Vercel by Wednesday 9 December)
+## M2 — The app (live on Vercel by Friday 11 December)
 
-Season 0's Garden has run since 4 December at 11:34 UTC, and its seasons last three days, so the playtest (T19) can
-run a whole season only from 10 December. The app goes live the evening before, so that its players forge and accrue
-MANA first. One task a day: T10 on 4 December, T11 approved on 5 December, T12 to T14 from 6 to 8 December, T15 and
-T16 on 9 December.
+Season 0's Garden has run since 4 December at 11:34 UTC, and its seasons last three days. The third, the last to
+close before the submission, runs from 10 December at 11:34 UTC: the app goes live during it, and the playtest (T19)
+plays the rest of it and closes it. So the app keeps to what playing needs. T12 and T13 are one pull request (#24),
+and the results feed of T14 and the past seasons of T15 wait until after the submission.
 
 - [x] **T10 · Scaffold `packages/app`.** From the `react-wagmi` example of `@zama-fhe/react-sdk` at the installed
   version, on Sepolia, with the Garden ABI taken from the build.
@@ -78,17 +78,18 @@ T16 on 9 December.
 - [ ] **T16 · Vercel.** Configuration for `packages/app`, the COOP and COEP headers checked against the wallets, and
   the Garden address from the environment. Alessio points the Vercel project at the app.
 
-## M3 — Keeper, documentation, playtest (10 to 13 December)
+## M3 — Keeper, documentation, playtest (11 to 13 December)
 
-T17 and T18 are done while the playtest runs.
+T18 is done while the playtest runs. T17 only if there is time: the app publishes results and closes seasons too.
 
 - [ ] **T17 · Keeper.** A Node script using `@zama-fhe/sdk/node` that publishes pending duels and closes seasons
   that are due. Run by hand or on a schedule.
 - [ ] **T18 · Documentation for the judges.** A Season 0 section in the README: what is secret and why the game
   needs FHE (`RULES.md` §10), how to play, the verified contract addresses, and how to run the tests. Add an
   outline for the 3-minute video.
-- [ ] **T19 · Playtest.** At least three real players on Sepolia for Season 0's third season, from 10 December at
-  11:34 UTC until it can be closed, on 13 December at 12:34 UTC. Issues fixed or recorded.
+- [ ] **T19 · Playtest.** At least three real players on Sepolia in Season 0's third season, from the app's launch
+  until the season can be closed, on 13 December at 12:34 UTC, with their results published before then. Issues fixed
+  or recorded.
 
 ## Submission (Alessio, 13–14 December)
 
