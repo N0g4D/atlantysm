@@ -83,8 +83,8 @@
 }
 
 /*
- * A crystal on its own stage, tinted with its element, over a flat shadow like the Monolith's on its plinth. On a phone
- * the stage sits beside the words; from a tablet up, above them.
+ * A crystal on its own stage (`.crystal-stage`, Crystal.css). On a phone the stage sits beside the words; from a tablet
+ * up, above them.
  */
 .element-card {
   display: grid;
@@ -96,20 +96,7 @@
 
 .element-card__stage {
   grid-row: span 2;
-  display: grid;
-  place-items: center;
-  aspect-ratio: 1;
   border-radius: calc(var(--radius-lg) - var(--space-3));
-  /* A hard-edged radial gradient: one flat ellipse, no blur, as the banner draws its shadows. */
-  background:
-    radial-gradient(ellipse 30% 6% at 50% 86%, var(--stage-shadow) 98%, transparent 100%),
-    var(--stage);
-}
-
-.element-card__stage .crystal {
-  width: 62%;
-  height: auto;
-  margin-bottom: 8%;
 }
 
 .element-card__name {
@@ -121,24 +108,7 @@
   align-self: start;
 }
 
-.element-card--fire {
-  --stage: var(--fire-tint);
-  --stage-shadow: color-mix(in srgb, var(--fire-light) 55%, transparent);
-}
-
-.element-card--earth {
-  --stage: var(--earth-tint);
-  --stage-shadow: color-mix(in srgb, var(--earth-light) 55%, transparent);
-}
-
-.element-card--water {
-  --stage: var(--water-tint);
-  --stage-shadow: color-mix(in srgb, var(--water-light) 55%, transparent);
-}
-
 .element-card--sealed {
-  --stage: var(--sealed-tint);
-  --stage-shadow: var(--sealed);
   margin-top: var(--space-4);
 }
 

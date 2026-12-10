@@ -3,8 +3,8 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   plugins: [react()],
-  // Zama's SDK encrypts in a worker it spawns as a module (`new Worker(new URL(...), { type: "module" })`), so the
-  // build emits that worker as one.
+  // Zama's SDK encrypts in a worker spawned as a module (`new Worker(new URL(...), { type: "module" })`), from the app's
+  // own source so that `vite dev` finds it too (providers.tsx), so the build emits that worker as one.
   worker: { format: "es" },
   build: {
     rollupOptions: {

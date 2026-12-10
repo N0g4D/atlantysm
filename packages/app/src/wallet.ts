@@ -1,5 +1,5 @@
 import { createConfig, http, injected } from "wagmi";
-import { sepolia } from "./chain";
+import { appChain, local } from "./chain";
 
 /**
  * wagmi's config, made once: making it again on a render would reset the connection. The wallet is the browser's own,
@@ -10,13 +10,16 @@ import { sepolia } from "./chain";
  * where one extension announces a provider that never answers, the restore of a connection never ends. The app only
  * uses `window.ethereum`.
  *
- * Transactions will carry no gas limit. The wallet asks its node to estimate it, and Sepolia's nodes price gas by the
- * Glamsterdam rules it has run since October 2026: a forge takes 1.77 million gas there and a join 2.17 million, far
- * from what a client pricing by the rules before it would give (SEASON0.md §6).
+ * Transactions carry no gas limit (garden/write.ts). The wallet asks its node to estimate it, and Sepolia's nodes price
+ * gas by the Glamsterdam rules it has run since October 2026: a forge takes 1.77 million gas there and a join 2.17
+ * million, far from what a client pricing by the rules before it would give (SEASON0.md §6).
  */
 export const wagmiConfig = createConfig({
-  chains: [sepolia],
-  transports: { [sepolia.id]: http(sepolia.rpcUrls.default.http[0]) },
+  chains: [appChain],
+  transports: { [appChain.id]: http(appChain.rpcUrls.default.http[0]) },
   connectors: [injected()],
   multiInjectedProviderDiscovery: false,
+  // Sepolia makes a block every 12 seconds, so asking for a receipt every 4 is enough; a local node mines a transaction
+  // as it arrives.
+  pollingInterval: local ? 250 : 4_000,
 });

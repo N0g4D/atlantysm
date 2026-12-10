@@ -69,8 +69,8 @@ T16 on 9 December.
   monolith, the small white tables) and the three elements. Palette, type, how a crystal and the Monolith look, on
   desktop and mobile, shown on the Monolith home view with Italian copy.
   *Done when* Alessio approves the direction. Every page after follows it.
-- [ ] **T12 · La Forgia.** Forging, the list of my crystals, and shattering. Decrypting my crystal on a click.
-- [ ] **T13 · Santuario.** Attuning with *rise* or *hold*, the pending states, and the values refreshed afterwards.
+- [x] **T12 · La Forgia.** Forging, the list of my crystals, and shattering. Decrypting my crystal on a click.
+- [x] **T13 · Santuario.** Attuning with *rise* or *hold*, the pending states, and the values refreshed afterwards.
 - [ ] **T14 · L'Arena.** Open lobbies; opening, cancelling and joining; my duels; publishing pending results; the
   results feed.
 - [ ] **T15 · Classifica and the Monolith.** The season ranking, its countdown, past seasons, and the close button

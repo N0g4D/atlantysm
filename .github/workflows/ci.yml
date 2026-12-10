@@ -57,3 +57,12 @@ jobs:
 
       - name: Test
         run: pnpm test
+
+      # The app's page in a real browser, against Season 0's Garden on a local anvil with Zama's
+      # cleartext stack and a simulated wallet: what SEASON0.md §4 asks of the client, privacy rules
+      # included. The runner's own Chrome, Foundry's anvil, and Garden's build from the steps above.
+      - name: App end to end on anvil
+        run: pnpm --filter app e2e
+        timeout-minutes: 10
+        env:
+          CHROME_PATH: /usr/bin/google-chrome

@@ -85,6 +85,17 @@ code,
   font-size: 0.9em;
 }
 
+/*
+ * A number inside a title: set in Manrope with lining figures, since Marcellus draws its 1 like a capital I. "Cristallo
+ * n. 1" would read "n. I".
+ */
+.figure {
+  font-family: var(--font-body);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: lining-nums tabular-nums;
+  letter-spacing: -0.01em;
+}
+
 /* A label above a title or a value: small capitals, spaced like an inscription. */
 .eyebrow {
   margin: 0;
@@ -191,6 +202,19 @@ code,
 
 /* ── Sections ─────────────────────────────────────────────────────────────────────────────────────────────── */
 
+/* The opening of a page other than the home: a label, the title, and a paragraph that says what the page is for. */
+.page-intro {
+  display: grid;
+  gap: var(--space-3);
+  padding-block: var(--space-6) var(--space-5);
+}
+
+@media (min-width: 52rem) {
+  .page-intro {
+    padding-block: var(--space-8) var(--space-6);
+  }
+}
+
 .section {
   margin-top: var(--space-section);
 }
@@ -259,6 +283,27 @@ button:disabled {
 
 button:focus-visible {
   border-radius: var(--radius-pill);
+}
+
+/*
+ * A title takes the focus when the app moves to its page, or when the control the player was on goes away (a card's
+ * values appearing, a crystal shattered), so that a screen reader goes on from there. It is not a control: no ring.
+ */
+:is(h1, h2, h3)[tabindex="-1"]:focus {
+  outline: none;
+}
+
+/* A card's controls: its main action first, then the others, wrapping on a phone. What they have to say (waiting, an
+ * error, what an action did) runs on a line of its own below them. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.actions > p {
+  flex-basis: 100%;
 }
 
 /* ── States ───────────────────────────────────────────────────────────────────────────────────────────────── */

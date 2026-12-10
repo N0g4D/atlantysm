@@ -1,5 +1,5 @@
 import { useReadContract } from "wagmi";
-import { sepolia } from "../chain";
+import { appChain } from "../chain";
 import { gardenAddress, gardenProblem } from "../env";
 import { describeError } from "../format";
 import { gardenAbi } from "../garden/abi";
@@ -15,7 +15,7 @@ export function Season() {
     address: gardenAddress,
     abi: gardenAbi,
     functionName: "currentSeason",
-    chainId: sepolia.id,
+    chainId: appChain.id,
     query: { enabled: gardenAddress !== undefined },
   });
 
@@ -39,7 +39,7 @@ export function Season() {
         )}
       </dd>
       {/* Season 0 is the testnet period, and its seasons last a few days each (RULES.md §11): say which is which. */}
-      <dd className="stat__note">di Season 0, su {sepolia.name}</dd>
+      <dd className="stat__note">di Season 0, su {appChain.name}</dd>
     </div>
   );
 }

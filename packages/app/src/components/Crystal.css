@@ -56,3 +56,45 @@
   --facet-base: var(--sealed);
   --facet-deep: var(--sealed-deep);
 }
+
+/*
+ * A crystal on its own stage, tinted with its element, over a flat shadow like the Monolith's on its plinth: the way a
+ * card shows the crystal it is about. The stage is square unless its card says otherwise, and the crystal takes 62% of
+ * its width, a little above the centre so that it floats over its shadow.
+ */
+.crystal-stage {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border-radius: var(--radius-md);
+  /* A hard-edged radial gradient: one flat ellipse, no blur, as the banner draws its shadows. */
+  background:
+    radial-gradient(ellipse 30% 6% at 50% 86%, var(--stage-shadow) 98%, transparent 100%),
+    var(--stage);
+}
+
+.crystal-stage .crystal {
+  width: 62%;
+  height: auto;
+  margin-bottom: 8%;
+}
+
+.crystal-stage--fire {
+  --stage: var(--fire-tint);
+  --stage-shadow: color-mix(in srgb, var(--fire-light) 55%, transparent);
+}
+
+.crystal-stage--earth {
+  --stage: var(--earth-tint);
+  --stage-shadow: color-mix(in srgb, var(--earth-light) 55%, transparent);
+}
+
+.crystal-stage--water {
+  --stage: var(--water-tint);
+  --stage-shadow: color-mix(in srgb, var(--water-light) 55%, transparent);
+}
+
+.crystal-stage--sealed {
+  --stage: var(--sealed-tint);
+  --stage-shadow: var(--sealed);
+}

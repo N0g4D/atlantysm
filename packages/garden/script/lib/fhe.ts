@@ -48,8 +48,8 @@ export async function encryptChoice(
 }
 
 /**
- * What the SDK's account reads behind each handle, in order. Garden's values are all small unsigned integers, so
- * they come back as bigints whatever their encrypted type.
+ * What the SDK's account reads behind each handle, in order. Garden's values are all small unsigned integers: the SDK
+ * gives a `euint8` as a number and a `euint64` as a bigint (and any zero handle as `0n`), so both become bigints here.
  */
 export async function decrypt(
   connection: Connection,

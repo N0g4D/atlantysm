@@ -1,4 +1,4 @@
-import { sepolia } from "../chain";
+import { appChain } from "../chain";
 import { gardenAddress } from "../env";
 import { shortAddress } from "../format";
 import "./Footer.css";
@@ -10,16 +10,20 @@ export function Footer() {
       <div className="page site-footer__inner">
         {gardenAddress !== undefined && (
           <p>
-            Garden{" "}
-            <a
-              href={`${sepolia.blockExplorers.default.url}/address/${gardenAddress}`}
-              target="_blank"
-              rel="noreferrer"
-              title={gardenAddress}
-            >
-              <code>{shortAddress(gardenAddress)}</code>
-            </a>{" "}
-            su {sepolia.name}
+            Garden {/* A local node has no explorer to link to. */}
+            {appChain.blockExplorers ? (
+              <a
+                href={`${appChain.blockExplorers.default.url}/address/${gardenAddress}`}
+                target="_blank"
+                rel="noreferrer"
+                title={gardenAddress}
+              >
+                <code>{shortAddress(gardenAddress)}</code>
+              </a>
+            ) : (
+              <code title={gardenAddress}>{shortAddress(gardenAddress)}</code>
+            )}{" "}
+            su {appChain.name}
           </p>
         )}
         <p>Season 0 si gioca su una rete di prova: niente di ciò che vi accade ha valore monetario.</p>

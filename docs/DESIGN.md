@@ -56,7 +56,8 @@ white and on its tint).
 
 - Both faces are served by the app (`src/assets/fonts`, Latin subset, under the SIL Open Font License 1.1). A font
   CDN would tell a third party who plays, and COEP (T16) would refuse a cross-origin font that does not opt in.
-- **Figures are set in Manrope**, with tabular numerals: Marcellus draws its 1 like a capital I.
+- **Figures are set in Manrope**, with tabular numerals: Marcellus draws its 1 like a capital I. A number inside a
+  title goes in `.figure` (`Cristallo <span className="figure">n. 1</span>`), or the title reads "n. I".
 - The wordmark is ATLANTYSM in Marcellus capitals, spaced 0.16em, after the Monolith's sign.
 - Labels above titles and values (`.eyebrow`) are small capitals, spaced 0.14em.
 - Sizes: `--text-xs` to `--text-xl` are fixed; `--text-2xl` to `--text-4xl` grow with the viewport between their
@@ -75,6 +76,12 @@ white and on its tint).
   `.secondary`: white, drawn with the line. A button waiting on the wallet or the chain is disabled, and its label says
   what it waits for.
 - **Figures** (`.stats`, `.stat`): a small label, the value large in Manrope, a note under it.
+- **A page's opening** (`.page-intro`): the place as a label, the page's title, and a lead that says what the page is
+  for. The home view has the Monolith instead.
+- **A card's controls** (`.actions`): the main action first, then the others; what they have to say (waiting, an error,
+  what an action did) runs on its own line below them.
+- **The places** are in the header, after the wordmark (`.site-nav`), each as it gets its page. The page in view is
+  underlined with the line. On a phone they take a row of their own under the wordmark and the wallet.
 
 ## 5. The crystals
 
@@ -96,9 +103,29 @@ Each element is the solid Plato gives it in the *Timaeus*, the dialogue that als
 - `<Crystal kind="fire" | "earth" | "water" | "sealed" size={…} />` draws one; it is decorative unless given a `label`.
   It holds from 28px to 240px.
 - `<ElementTag element={…} />` writes an element anywhere: its sign and its name, in its colour, on its tint. Use it
-  rather than the bare name.
+  rather than the bare name. A sealed crystal's name is *Velato*, in the same pill drawn in frosted glass
+  (`.sealed-tag`).
+- `.crystal-stage` (with `--fire`, `--earth`, `--water` or `--sealed`) sets a crystal on its own tinted stage over a flat
+  shadow: the element cards of the home view, the forge, and every crystal card.
 - `src/elements.ts` keeps Garden's order (`Garden.sol`: 0 Fire, 1 Earth, 2 Water), in which each element beats the
   next, and the Italian names with their articles ("batte la Terra", "perde con l'Acqua").
+
+### The player's crystals
+
+`<CrystalCard />` (T12, T13) is a crystal of the player's, on one card:
+- its stage and number, then *Velato* or its element;
+- three facts in sunk wells: the level (of the maximum), the MANA, and the public record of duels. A secret the player
+  has not decrypted reads *cifrato*, in italic soft ink, never an empty value;
+- the main action: *Decifra* while it is sealed, *Sali* in the Santuario once it is not, with *Resta* beside it;
+- *Frantuma* last, under a hairline, which asks again before it goes. While the question is open its answer is the
+  card's only main action: *Sali* or *Decifra* step back to the white pill, disabled.
+
+When the button the player pressed goes away (*Decifra* once the values are shown, a crystal shattered), the focus
+moves to the card's title or the list's, and what happened is said in a region a screen reader reads out.
+
+What an attunement did is said in words on the garden's glass (`.sanctuary__outcome`): only the owner sees it. The
+forge is a card of its own above the crystals, with the sealed crystal on its stage, since a new crystal's element is
+a secret until it is decrypted.
 
 ## 6. The Monolith
 
@@ -113,7 +140,10 @@ crystals leave in it (RULES.md §1).
 ## 7. States and motion
 
 - **Waiting is a state** (SEASON0.md §4): `.pending`, violet text that says what is awaited ("Attesa della
-  decifratura…").
+  decifratura…"). A button that waits says what for in its own label, disabled: "Conferma nel wallet…", "Attesa del
+  blocco…", "Firma il permesso nel wallet…".
+- **What is done** is said once, on the garden's glass, in a region that a screen reader reads out (`<Notices />`): a
+  crystal forged, a crystal shattered. No colour of its own: colour means energy.
 - **Errors are shown, not swallowed**: `role="alert"` draws them in raspberry with a `!` mark. Say what failed and what
   to do, in Italian.
 - **Motion:** none, beyond quick colour changes on hover and focus (`--duration-quick`). Nothing loops, and reduced
@@ -134,8 +164,9 @@ crystals leave in it (RULES.md §1).
 | `packages/app/src/styles/tokens.css` | Every colour, size, space, radius, shadow and duration. |
 | `packages/app/src/styles/fonts.css` | The two faces. |
 | `packages/app/src/styles/base.css` | The page, text, cards, buttons, focus and states every page shares. |
-| `packages/app/src/components/` | `Crystal`, `ElementTag`, `Monolith`, `Header`, `Footer`, each with its stylesheet. |
+| `packages/app/src/components/` | `Crystal`, `ElementTag`, `Monolith`, `Header`, `Footer`, `Forge`, `CrystalCard`, `Notices`, each with its stylesheet. |
 | `packages/app/src/pages/Home.tsx` | The home view, which shows all of the above. |
+| `packages/app/src/pages/Crystals.tsx` | The player's crystals: La Forgia and the Santuario (T12, T13). |
 
 ## 10. Reference images
 
