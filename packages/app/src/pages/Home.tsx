@@ -11,7 +11,7 @@ import "./Home.css";
  * in the words of RULES.md, and shows the season in progress. T15 fills it with the rest of the world's state.
  *
  * Each of the four places becomes a link when its page exists: La Forgia and the Santuario lead to the player's
- * crystals (T12, T13); L'Arena and the Classifica follow with T14 and T15.
+ * crystals (T12, T13), L'Arena to its page (T14); the Classifica follows with T15.
  */
 export function Home() {
   return (
@@ -124,6 +124,7 @@ const PLACES: readonly { name: string; text: string; to?: Path }[] = [
   },
   {
     name: "L'Arena",
+    to: PATHS.arena,
     text: "Porta un cristallo in duello: il suo elemento è la tua mossa. Il duello rivela solo chi ha vinto.",
   },
   {

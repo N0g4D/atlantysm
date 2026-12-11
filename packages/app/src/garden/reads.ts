@@ -1,8 +1,9 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Address, Hex } from "viem";
+import { getContractEvents } from "viem/actions";
 import { useConfig, type Config } from "wagmi";
-import { getBlockNumber, readContract, readContracts } from "wagmi/actions";
-import { appChain } from "../chain";
+import { getBlock, getBlockNumber, readContract, readContracts } from "wagmi/actions";
+import { appChain, local } from "../chain";
 import { gardenAddress } from "../env";
 import { revertName } from "../format";
 import { gardenAbi } from "./abi";
@@ -19,17 +20,31 @@ export const gardenKeys = {
   params: [...scope, "params"] as const,
   crystals: (owner: Address | undefined) => [...scope, "crystalsOf", owner ?? "none"] as const,
   crystal: (tokenId: bigint) => [...scope, "crystalOf", tokenId.toString()] as const,
+  lobbies: [...scope, "openLobbies"] as const,
+  duels: [...scope, "duels"] as const,
+  results: (duelIds: readonly bigint[]) => [...scope, "results", duelIds.join(",")] as const,
+  time: [...scope, "time"] as const,
 };
 
 /**
  * The parameters a page states, read from Garden rather than written in the copy (DESIGN.md §8): another deployment
- * may change them. They are immutable, so they are read once.
+ * may change them. They are immutable, so they are read once. Times are in seconds, as Garden counts them.
  */
 export interface GardenParams {
   charge: bigint;
   manaPerDay: bigint;
   levelCost: bigint;
   maxLevel: number;
+  /** An Arena stake is from `minStake` to `maxStake` MANA, both included (RULES.md §7). */
+  minStake: bigint;
+  maxStake: bigint;
+  /** How long after opening a lobby nobody joined its creator can cancel it. */
+  lobbyTimeout: bigint;
+  /** When season 1 started: Garden's deployment. */
+  genesis: bigint;
+  seasonLength: bigint;
+  /** How long after a season ends a result still counts for it (RULES.md §8). */
+  seasonCloseDelay: bigint;
 }
 
 export function useGardenParams() {
@@ -41,16 +56,76 @@ export function useGardenParams() {
     queryFn: async (): Promise<GardenParams> => {
       const garden = { address: gardenAddress!, abi: gardenAbi, chainId: appChain.id } as const;
       // One multicall where the chain has Multicall3, as Sepolia does; one call each on a local node, which has none.
-      const [charge, manaPerDay, levelCost, maxLevel] = await readContracts(config, {
+      const [
+        charge,
+        manaPerDay,
+        levelCost,
+        maxLevel,
+        minStake,
+        maxStake,
+        lobbyTimeout,
+        genesis,
+        seasonLength,
+        seasonCloseDelay,
+      ] = await readContracts(config, {
         allowFailure: false,
         contracts: [
           { ...garden, functionName: "CHARGE" },
           { ...garden, functionName: "MANA_PER_DAY" },
           { ...garden, functionName: "LEVEL_COST" },
           { ...garden, functionName: "MAX_LEVEL" },
+          { ...garden, functionName: "MIN_STAKE" },
+          { ...garden, functionName: "MAX_STAKE" },
+          { ...garden, functionName: "LOBBY_TIMEOUT" },
+          { ...garden, functionName: "GENESIS" },
+          { ...garden, functionName: "SEASON_LENGTH" },
+          { ...garden, functionName: "SEASON_CLOSE_DELAY" },
         ],
       });
-      return { charge, manaPerDay, levelCost, maxLevel };
+      return {
+        charge,
+        manaPerDay,
+        levelCost,
+        maxLevel,
+        minStake,
+        maxStake,
+        lobbyTimeout,
+        genesis,
+        seasonLength,
+        seasonCloseDelay,
+      };
+    },
+  });
+}
+
+/** When a season starts, in seconds: season 1 at Garden's deployment, each one `seasonLength` after the one before. */
+export function seasonStart(params: GardenParams, season: bigint): bigint {
+  return params.genesis + (season - 1n) * params.seasonLength;
+}
+
+/**
+ * The moment a duel's result stops counting for its season (RULES.md §8): `SEASON_CLOSE_DELAY` after the season ends.
+ * Garden counts a result published while `block.timestamp` is before it (`_closable`), so it is the first second that
+ * no longer counts.
+ */
+export function countsUntil(params: GardenParams, season: bigint): bigint {
+  return params.genesis + season * params.seasonLength + params.seasonCloseDelay;
+}
+
+/**
+ * The chain's time: the timestamp of the latest block, read every 20 seconds. Garden judges every deadline by its
+ * blocks' time, not by the player's clock, which may be off, and which a local node moved through time does not follow.
+ */
+export function useChainTime() {
+  const config = useConfig();
+  return useQuery({
+    queryKey: gardenKeys.time,
+    enabled: gardenAddress !== undefined,
+    refetchInterval: 20_000,
+    retry,
+    queryFn: async (): Promise<bigint> => {
+      const block = await getBlock(config, { chainId: appChain.id });
+      return block.timestamp;
     },
   });
 }
@@ -229,5 +304,350 @@ export function useRefreshCrystal() {
     // A read already under way may have started before the latest floor, and `fetchQuery` would hand back its answer.
     await queryClient.cancelQueries({ queryKey: gardenKeys.crystal(tokenId), exact: true });
     return queryClient.fetchQuery({ ...crystalQuery(config, tokenId), staleTime: 0 });
+  };
+}
+
+/**
+ * Several crystals at once, each read as `useCrystal` reads it and kept under the same key: the Arena's choice of a
+ * crystal and the crystal's own card share one read.
+ */
+export function useCrystals(ids: readonly bigint[]) {
+  const config = useConfig();
+  return useQueries({
+    queries: ids.map((tokenId) => ({
+      ...crystalQuery(config, tokenId),
+      enabled: gardenAddress !== undefined,
+      refetchInterval: 60_000,
+    })),
+  });
+}
+
+// ── The Arena ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** An open lobby (`lobbyOf`), with what anyone can read of the crystal waiting in it (`crystalOf`). */
+export interface OpenLobby {
+  id: bigint;
+  crystal: bigint;
+  stake: bigint;
+  /** When it opened, in seconds. Its creator can cancel it from `openedAt + LOBBY_TIMEOUT`. */
+  openedAt: bigint;
+  /** The crystal's owner, who opened the lobby: a crystal waiting in a lobby cannot change hands. */
+  owner: Address;
+  /** The handle of the crystal's element, which never changes: a page shows it to whoever has decrypted it. */
+  element: Hex;
+  wins: number;
+  losses: number;
+}
+
+/** `LobbyStatus.Open` in `Garden.sol`. */
+const OPEN = 1;
+
+/**
+ * The open lobbies, oldest first, read again every 20 seconds: anyone may open, join or cancel one meanwhile. The
+ * reads are made one after the other, possibly on different blocks, so a lobby closed between them is left out.
+ */
+export function useOpenLobbies() {
+  const config = useConfig();
+  return useQuery({
+    queryKey: gardenKeys.lobbies,
+    enabled: gardenAddress !== undefined,
+    refetchInterval: 20_000,
+    retry,
+    queryFn: async (): Promise<OpenLobby[]> => {
+      const blockNumber = await readBlock(config, gardenKeys.lobbies);
+      const garden = { address: gardenAddress!, abi: gardenAbi, chainId: appChain.id, blockNumber } as const;
+      const ids: bigint[] = [];
+      let cursor = 0n;
+      do {
+        const [page, next] = await readContract(config, {
+          ...garden,
+          functionName: "openLobbies",
+          args: [cursor, PAGE],
+        });
+        ids.push(...page);
+        cursor = next;
+      } while (cursor !== 0n);
+      if (ids.length === 0) return [];
+
+      const lobbies = await readContracts(config, {
+        allowFailure: false,
+        contracts: ids.map((id) => ({ ...garden, functionName: "lobbyOf", args: [id] }) as const),
+      });
+      const open = ids
+        .map((id, index) => ({ id, lobby: lobbies[index]! }))
+        .filter(({ lobby }) => lobby.status === OPEN);
+      // A crystal that has left its lobby since may have been shattered too: its read fails, and the lobby is left out.
+      const crystals = await readContracts(config, {
+        allowFailure: true,
+        contracts: open.map(({ lobby }) => ({ ...garden, functionName: "crystalOf", args: [lobby.crystal] }) as const),
+      });
+      return open.flatMap(({ id, lobby }, index) => {
+        const read = crystals[index];
+        if (read?.status !== "success") return [];
+        const crystal = read.result;
+        return [
+          {
+            id,
+            crystal: lobby.crystal,
+            stake: lobby.stake,
+            openedAt: lobby.openedAt,
+            owner: crystal.owner,
+            element: crystal.element,
+            wins: crystal.wins,
+            losses: crystal.losses,
+          },
+        ];
+      });
+    },
+  });
+}
+
+/** A duel (`duelOf`): its two crystals, the season it was fought in, the stake, and whether its result is published. */
+export interface DuelState {
+  id: bigint;
+  creatorCrystal: bigint;
+  challengerCrystal: bigint;
+  season: bigint;
+  stake: bigint;
+  published: boolean;
+}
+
+/**
+ * Every duel, by id, read again every 20 seconds. Season 0 has no indexer (SEASON0.md §4), and a player's duels are
+ * found among them: a page shows those of the player's crystals, and the ones still waiting for their result, which
+ * anyone may publish.
+ *
+ * Without a floor, `lastDuelId` and the duels may be read on two nodes a block apart, and a node behind answers a duel
+ * it has not seen with zeros. A fought duel always has a season, from 1, so one without is left out until the next read.
+ */
+export function useDuels() {
+  const config = useConfig();
+  return useQuery({
+    queryKey: gardenKeys.duels,
+    enabled: gardenAddress !== undefined,
+    refetchInterval: 20_000,
+    retry,
+    queryFn: async (): Promise<DuelState[]> => {
+      const blockNumber = await readBlock(config, gardenKeys.duels);
+      const garden = { address: gardenAddress!, abi: gardenAbi, chainId: appChain.id, blockNumber } as const;
+      const last = await readContract(config, { ...garden, functionName: "lastDuelId" });
+      const ids = Array.from({ length: Number(last) }, (_, index) => BigInt(index + 1));
+      if (ids.length === 0) return [];
+      const duels = await readContracts(config, {
+        allowFailure: false,
+        contracts: ids.map((id) => ({ ...garden, functionName: "duelOf", args: [id] }) as const),
+      });
+      return ids.flatMap((id, index) => {
+        const duel = duels[index]!;
+        if (duel.season === 0n) return [];
+        return [
+          {
+            id,
+            creatorCrystal: duel.creatorCrystal,
+            challengerCrystal: duel.challengerCrystal,
+            season: duel.season,
+            stake: duel.stake,
+            published: duel.published,
+          },
+        ];
+      });
+    },
+  });
+}
+
+/**
+ * One duel and the handle of its outcome, read now, at the floor of the duels or later. A node that has not seen the
+ * duel yet answers it with zeros, and no season: it is asked again for about ten seconds before the read fails.
+ */
+export async function readDuel(config: Config, duelId: bigint) {
+  for (let attempt = 0; ; attempt++) {
+    const blockNumber = await readBlock(config, gardenKeys.duels);
+    const duel = await readContract(config, {
+      address: gardenAddress!,
+      abi: gardenAbi,
+      chainId: appChain.id,
+      functionName: "duelOf",
+      args: [duelId],
+      blockNumber,
+    });
+    if (duel.season !== 0n) return duel;
+    if (attempt >= 4) throw new Error(`il nodo non mostra ancora il duello n. ${duelId}`);
+    await new Promise((resolve) => setTimeout(resolve, 2_500));
+  }
+}
+
+/** Who won a published duel and who lost: `DuelPublished`, which nothing changes once it is emitted. */
+export interface DuelResult {
+  winner: bigint;
+  loser: bigint;
+}
+
+/**
+ * The results found so far, by Garden and duel. A duel is published once and for all (`AlreadyPublished`), so a result
+ * is never read twice. Public, like everything a duel reveals.
+ */
+const results = new Map<string, DuelResult>();
+const resultKey = (duelId: bigint) => `${scope.join("/")}/${duelId}`;
+
+/** A result read from a receipt: the page that published it knows it before any read. */
+export function rememberResult(duelId: bigint, result: DuelResult): void {
+  results.set(resultKey(duelId), result);
+}
+
+/**
+ * The widest range of blocks one `eth_getLogs` asks for. Sepolia's public endpoint refuses 50,000 blocks, and many
+ * providers stop at 10,000. Season 0 lasts a few weeks of 7,200 blocks a day, so a few requests cover it.
+ */
+const LOG_RANGE = 10_000n;
+
+/** At most one block per 12-second slot, on Sepolia as on Ethereum since the merge. */
+const SLOT_SECONDS = 12n;
+
+/**
+ * A block no later than the first one at or after `time`, found from the latest block without asking for another. On
+ * Sepolia a block comes at most once per slot, so the blocks between `time` and the head are at most the seconds
+ * between them over 12. A local node mines a block per transaction, many in a second, so there the search starts at 0.
+ */
+function blockBefore(head: { number: bigint; timestamp: bigint }, time: bigint): bigint {
+  if (local) return 0n;
+  if (time >= head.timestamp) return head.number;
+  const back = (head.timestamp - time + SLOT_SECONDS - 1n) / SLOT_SECONDS;
+  return back >= head.number ? 0n : head.number - back;
+}
+
+/** The results of published duels found so far, and the ids whose event the endpoint does not show yet. */
+export interface DuelResults {
+  found: ReadonlyMap<bigint, DuelResult>;
+  missing: readonly bigint[];
+}
+
+/**
+ * The results of published duels, by id. Garden keeps no winner in `duelOf`: the result is in the `DuelPublished` event
+ * its publication emitted, which is looked for from the start of the duel's season, when it was fought at the earliest.
+ * - A result already found is never asked for again, and a new set of duels shows the results of the previous one while
+ *   it is read (`keepPreviousData`), so a duel published elsewhere does not blank the others.
+ * - A duel whose event the endpoint does not show yet (a node behind the one that read it as published) is left
+ *   `missing`, and asked for again every ten seconds, while the others are shown.
+ * - A request that fails fails the read, which is tried again (`retry`).
+ */
+export function useDuelResults(duels: readonly DuelState[], params: GardenParams | undefined) {
+  const config = useConfig();
+  const ids = duels.map((duel) => duel.id);
+  return useQuery({
+    queryKey: gardenKeys.results(ids),
+    enabled: gardenAddress !== undefined && params !== undefined && ids.length > 0,
+    staleTime: Infinity,
+    placeholderData: keepPreviousData,
+    refetchInterval: (query) => ((query.state.data?.missing.length ?? 0) > 0 ? 10_000 : false),
+    retry,
+    queryFn: async (): Promise<DuelResults> => {
+      const missing = duels.filter((duel) => !results.has(resultKey(duel.id)));
+      if (missing.length > 0) {
+        const head = await getBlock(config, { chainId: appChain.id });
+        const earliest = missing.reduce(
+          (time, duel) => (seasonStart(params!, duel.season) < time ? seasonStart(params!, duel.season) : time),
+          head.timestamp,
+        );
+        const ranges: [bigint, bigint][] = [];
+        for (let from = blockBefore(head, earliest); from <= head.number; from += LOG_RANGE) {
+          ranges.push([from, from + LOG_RANGE - 1n < head.number ? from + LOG_RANGE - 1n : head.number]);
+        }
+        const client = config.getClient({ chainId: appChain.id });
+        const logs = await Promise.all(
+          ranges.map(([fromBlock, toBlock]) =>
+            getContractEvents(client, {
+              address: gardenAddress!,
+              abi: gardenAbi,
+              eventName: "DuelPublished",
+              args: { duelId: missing.map((duel) => duel.id) },
+              fromBlock,
+              toBlock,
+              strict: true,
+            }),
+          ),
+        );
+        for (const log of logs.flat()) {
+          rememberResult(log.args.duelId, { winner: log.args.winner, loser: log.args.loser });
+        }
+      }
+      const found = new Map<bigint, DuelResult>();
+      for (const id of ids) {
+        const result = results.get(resultKey(id));
+        if (result) found.set(id, result);
+      }
+      return { found, missing: ids.filter((id) => !found.has(id)) };
+    },
+  });
+}
+
+/**
+ * Writes what an Arena receipt says into the page at once, as `useListUpdates` does for the crystals: a lobby opened,
+ * cancelled or fought, a duel fought or published, and the lobby each crystal now waits in. Then every list it changed,
+ * and every crystal whose handles it changed, is read again from the receipt's block on.
+ */
+export function useArenaUpdates() {
+  const queryClient = useQueryClient();
+
+  async function settle(
+    block: bigint,
+    crystals: readonly (readonly [tokenId: bigint, openLobby: bigint | undefined])[],
+    change: { lobbies?: (lobbies: OpenLobby[]) => OpenLobby[]; duels?: (duels: DuelState[]) => DuelState[] },
+  ): Promise<void> {
+    readFromBlock(gardenKeys.lobbies, block);
+    readFromBlock(gardenKeys.duels, block);
+    for (const [tokenId] of crystals) readFromBlock(gardenKeys.crystal(tokenId), block);
+    // A read under way would land after the changes below, with the state from before the receipt.
+    await Promise.all([
+      queryClient.cancelQueries({ queryKey: gardenKeys.lobbies, exact: true }),
+      queryClient.cancelQueries({ queryKey: gardenKeys.duels, exact: true }),
+      ...crystals.map(([tokenId]) => queryClient.cancelQueries({ queryKey: gardenKeys.crystal(tokenId), exact: true })),
+    ]);
+    if (change.lobbies) queryClient.setQueryData<OpenLobby[]>(gardenKeys.lobbies, (now) => now && change.lobbies!(now));
+    if (change.duels) queryClient.setQueryData<DuelState[]>(gardenKeys.duels, (now) => now && change.duels!(now));
+    // Where the crystal waits is public and settled by the receipt; its new handles come with the next read.
+    for (const [tokenId, openLobby] of crystals) {
+      if (openLobby === undefined) continue;
+      queryClient.setQueryData<CrystalState>(gardenKeys.crystal(tokenId), (now) => now && { ...now, openLobby });
+    }
+    void queryClient.invalidateQueries({ queryKey: gardenKeys.lobbies, exact: true });
+    void queryClient.invalidateQueries({ queryKey: gardenKeys.duels, exact: true });
+    for (const [tokenId] of crystals) {
+      void queryClient.invalidateQueries({ queryKey: gardenKeys.crystal(tokenId), exact: true });
+    }
+  }
+
+  return {
+    /** A lobby opened: the crystal waits in it, and the stake left its MANA if it covered it. */
+    opened: (block: bigint, tokenId: bigint, lobbyId: bigint | undefined) => settle(block, [[tokenId, lobbyId]], {}),
+    /** A lobby cancelled: the crystal is free, with its stake back if it had put it up. */
+    cancelled: (block: bigint, lobbyId: bigint, tokenId: bigint) =>
+      settle(block, [[tokenId, 0n]], { lobbies: (lobbies) => lobbies.filter((lobby) => lobby.id !== lobbyId) }),
+    /** A lobby joined: the duel is fought, the creator's crystal is free, and both crystals' MANA has new handles. */
+    fought: (block: bigint, lobbyId: bigint, duel: DuelState) =>
+      settle(
+        block,
+        [
+          [duel.creatorCrystal, 0n],
+          [duel.challengerCrystal, undefined],
+        ],
+        {
+          lobbies: (lobbies) => lobbies.filter((lobby) => lobby.id !== lobbyId),
+          duels: (duels) => (duels.some((known) => known.id === duel.id) ? duels : [...duels, duel]),
+        },
+      ),
+    /** A result published: the duel is settled, its result known from the receipt, and both crystals' records grew. */
+    published: (block: bigint, duelId: bigint, result: DuelResult) => {
+      rememberResult(duelId, result);
+      return settle(
+        block,
+        [
+          [result.winner, undefined],
+          [result.loser, undefined],
+        ],
+        {
+          duels: (duels) => duels.map((duel) => (duel.id === duelId ? { ...duel, published: true } : duel)),
+        },
+      );
+    },
   };
 }

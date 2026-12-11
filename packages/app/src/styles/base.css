@@ -150,6 +150,18 @@ code,
   padding: var(--space-5);
 }
 
+/* What a page says when it cannot show its cards yet: connect a wallet, or there is nothing to list. */
+.connect-card {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-4);
+  max-width: var(--measure);
+}
+
+.empty-card {
+  color: var(--color-ink-soft);
+}
+
 /* ── Figures ──────────────────────────────────────────────────────────────────────────────────────────────── */
 
 /* A row of figures, each on a white card: a label, the value, a note. The Monolith's and the Classifica's. */
@@ -291,6 +303,41 @@ button:focus-visible {
  */
 :is(h1, h2, h3)[tabindex="-1"]:focus {
   outline: none;
+}
+
+/*
+ * A field: its label above it, the control in the garden's sunk well, drawn with a control's line (3.3:1). The focus
+ * ring is every control's.
+ */
+.field {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.field__label {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+select,
+input {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-line-soft);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-sunk);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: var(--text-md);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+select:disabled,
+input:disabled {
+  cursor: progress;
+  opacity: 0.6;
 }
 
 /* A card's controls: its main action first, then the others, wrapping on a phone. What they have to say (waiting, an

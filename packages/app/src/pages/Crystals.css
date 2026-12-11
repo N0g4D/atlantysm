@@ -7,17 +7,6 @@
   margin-top: var(--space-5);
 }
 
-.connect-card {
-  display: grid;
-  justify-items: start;
-  gap: var(--space-4);
-  max-width: var(--measure);
-}
-
-.empty-card {
-  color: var(--color-ink-soft);
-}
-
 /* ── The crystals ─────────────────────────────────────────────────────────────────────────────────────────── */
 
 .my-crystals {

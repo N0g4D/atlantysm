@@ -204,7 +204,7 @@ export function useSecrets(): Secrets {
 }
 
 /** How long one request to the relayer may take, its own retries included. */
-const RELAYER_TIMEOUT = 2 * 60_000;
+export const RELAYER_TIMEOUT = 2 * 60_000;
 
 /** The waits before asking again for a value the network has not computed yet, in seconds. */
 const WAITS = [5, 10, 15, 20, 30, 30] as const;
@@ -212,15 +212,20 @@ const WAITS = [5, 10, 15, 20, 30, 30] as const;
 /**
  * A mined receipt does not mean a result is ready (SEASON0.md §4): on Sepolia the coprocessors compute it after the
  * block, and the relayer answers only once it sees the new grant. T09's round found it ready within a block. So a
- * decryption that fails that way is tried again a few times, with the wait shown, before the error is.
+ * decryption that fails that way is tried again a few times, with the wait shown, before the error is. The Arena asks
+ * the same way for a duel's outcome, which anyone may decrypt (`DuelCard`).
  */
-async function decryptWhenReady<T>(request: () => Promise<T>, onStep: (step: RevealStep) => void): Promise<T> {
+export async function decryptWhenReady<T>(
+  request: () => Promise<T>,
+  onStep: (step: RevealStep) => void,
+  late: (error: unknown) => boolean = () => false,
+): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
       return await request();
     } catch (error) {
       const wait = WAITS[attempt];
-      if (wait === undefined || !retryable(error)) throw error;
+      if (wait === undefined || !(retryable(error) || late(error))) throw error;
       onStep({ step: "waiting", seconds: wait });
       await new Promise((resolve) => setTimeout(resolve, wait * 1000));
       onStep({ step: "decrypting" });
@@ -248,6 +253,20 @@ function retryable(error: unknown): boolean {
   if (error instanceof NotEntitledError) return true;
   if (error instanceof RelayerRequestFailedError && error.statusCode === 503) return true;
   return isRetryable(error);
+}
+
+/**
+ * Whether a public decryption failed because the endpoint has not shown the grant yet. Before it asks the relayer, the
+ * SDK reads the ACL at the endpoint's latest block, and on a node a block behind the duel the outcome is not yet publicly
+ * decryptable: it refuses with "Handle … is not allowed for public decryption". SDK 3.9.0 wraps that in a plain
+ * `DecryptionFailedError` that it does not mark retryable, and only the message survives its worker, so the message is
+ * what is matched, anywhere in the chain of causes. The page has just read the duel, so a refusal can only be late.
+ */
+export function publicGrantNotSeen(error: unknown): boolean {
+  for (let cause = error; cause instanceof Error; cause = cause.cause) {
+    if (/not allowed for public decryption/i.test(cause.message)) return true;
+  }
+  return false;
 }
 
 /** The relayer's two answers for a value it cannot decrypt yet. */

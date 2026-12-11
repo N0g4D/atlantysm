@@ -71,8 +71,9 @@ and the results feed of T14 and the past seasons of T15 wait until after the sub
   *Done when* Alessio approves the direction. Every page after follows it.
 - [x] **T12 · La Forgia.** Forging, the list of my crystals, and shattering. Decrypting my crystal on a click.
 - [x] **T13 · Santuario.** Attuning with *rise* or *hold*, the pending states, and the values refreshed afterwards.
-- [ ] **T14 · L'Arena.** Open lobbies; opening, cancelling and joining; my duels; publishing pending results; the
-  results feed.
+- [x] **T14 · L'Arena.** Open lobbies; opening, cancelling and joining; my duels; publishing pending results; the
+  results feed. The feed waits until after the submission; each pending result says until when it counts for its
+  season.
 - [ ] **T15 · Classifica and the Monolith.** The season ranking, its countdown, past seasons, and the close button
   when a season is due. The home view filled with the state of the world.
 - [ ] **T16 · Vercel.** Configuration for `packages/app`, the COOP and COEP headers checked against the wallets, and

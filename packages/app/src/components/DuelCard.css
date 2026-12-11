@@ -1,0 +1,58 @@
+/* A duel: its season and number, the two crystals face to face, the stake, then its result or the way to publish it. */
+.duel-card {
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+}
+
+.duel-card__header {
+  display: grid;
+  gap: var(--space-1);
+}
+
+/* The two crystals one above the other on a phone, side by side from a wide card up. */
+.duel-card__crystals {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.duel-card__versus {
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  color: var(--color-ink-soft);
+}
+
+@media (min-width: 30rem) {
+  .duel-card__crystals {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-3);
+  }
+}
+
+@media (min-width: 44rem) and (max-width: 60rem) {
+  .duel-card__crystals {
+    grid-template-columns: 1fr;
+  }
+}
+
+.duel-card__pending {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-hairline);
+}
+
+.duel-card__deadline {
+  font-size: var(--text-sm);
+}
+
+/* Who won: said in words on the garden's glass, as what an attunement did is. */
+.duel-card__outcome {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-glass);
+  font-weight: var(--weight-semibold);
+}
