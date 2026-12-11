@@ -1,21 +1,13 @@
 import { useSyncExternalStore, type AnchorHTMLAttributes, type MouseEvent } from "react";
+import type { Path } from "./paths";
 
 /**
- * The app's pages, by path. Each place of the garden gets its own path as its task builds it (TASKS.md T12 to T15).
- * La Forgia and the Santuario are one page, the player's crystals: a crystal is forged, read and attuned in one place.
- * L'Arena is the lobbies and the duels (T14).
- *
- * A router of a few lines rather than a library: the app has a few pages, and a new dependency would make pnpm resolve
- * the frozen MVP's packages again (SEASON0.md §3, the lockfile). The paths are real paths, so a server must answer
- * every one of them with `index.html`: Vite does in development and preview, and Vercel needs its rewrite (T16).
+ * The app's router. A router of a few lines rather than a library: the app has a few pages (`paths.ts`), and a new
+ * dependency would make pnpm resolve the frozen MVP's packages again (SEASON0.md §3, the lockfile). The paths are real
+ * paths, so a server must answer every one of them with `index.html`: Vite does in development and preview, and Vercel
+ * does through the rewrites of `vercel.json` (T16).
  */
-export const PATHS = {
-  home: "/",
-  crystals: "/cristalli",
-  arena: "/arena",
-} as const;
-
-export type Path = (typeof PATHS)[keyof typeof PATHS];
+export { PATHS, type Path } from "./paths";
 
 const listeners = new Set<() => void>();
 

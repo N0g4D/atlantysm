@@ -554,8 +554,8 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
   Santuario share one page (T12, T13), L'Arena (`/arena`, T14) and Classifica. The home view is the Monolith: live
   crystals, charges held, the current season and its countdown.
   - The router is the app's own few lines (`src/router.tsx`): a library would make pnpm resolve the frozen MVP's
-    packages again (§3, the lockfile). Vite answers every path with the page in development and preview; Vercel needs a
-    rewrite to `index.html` (T16).
+    packages again (§3, the lockfile). Vite answers every path with the page in development and preview; Vercel answers
+    each page's path through a rewrite to `index.html` (below, "On Vercel").
 - **Visual identity** (T11): [`DESIGN.md`](DESIGN.md). Every page takes its colours, type and spacing from the tokens
   in `packages/app/src/styles/tokens.css`, draws crystals with `Crystal` (sealed until the player decrypts one) and
   writes elements with `ElementTag`. The fonts are served by the app itself, not by a CDN.
@@ -647,7 +647,8 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
 - **Garden's address** comes from `VITE_GARDEN_ADDRESS`, never from the code: a fix is a new deployment (§2), and
   pointing the app at it changes a setting. For development, `packages/app/.env.example` holds Season 0's Garden, as
   `docs/season0-deployment.md` records it: copy it to `.env`, which git ignores, as in `packages/contracts`. On Vercel
-  the variable is set in the project's settings (T16). A page built without it says so instead of reading.
+  it is set in the project's settings, for production and the previews (below, "On Vercel"). A page built without it
+  says so instead of reading.
   `VITE_SEPOLIA_RPC_URL` can replace the public endpoint of the SDK's Sepolia preset.
 - **Garden's ABI** comes from the build. `pnpm --filter app abi` writes it to `packages/app/src/garden/abi.ts` from
   `packages/garden/out`. It is committed, so that a build of the app needs no Foundry, and the package's test fails
@@ -660,9 +661,42 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
     look for announced wallets (`multiInjectedProviderDiscovery: false`), unlike the example.
   - Only a connection the wallet has confirmed counts (`status` is `connected`). During the restore wagmi 2 already
     reports the saved address as connected, so the page offers the button until the wallet answers.
-- **Headers.** Vercel serves the app with the COOP and COEP headers that let the FHE backend run multithreaded.
-  Check that the wallet connectors still work with them before keeping them. Without them an encryption takes about
-  six seconds once the keys are loaded (T13, in Chrome).
+- **On Vercel** (T16). The project builds from the repository's root by its `vercel.json`, which overrides the
+  project's settings: `pnpm install --frozen-lockfile` for the whole workspace, as in CI, then
+  `pnpm --filter app build`, and `packages/app/dist` served as static files. Production follows `main`, and every pull
+  request gets a preview, which Vercel Authentication keeps private.
+  - **Pages.** Each page but the home is a rewrite to `index.html`, so that a page loaded or reloaded at its own
+    address works. A rewrite matches its path exactly, so `trailingSlash: false` first sends `/arena/` to `/arena`
+    (308). Any other path gets `404.html`, a copy of `index.html` that the build writes (`vite.config.ts`), with a 404
+    status: the app's own page in Italian rather than Vercel's. `scripts/vercel.ts`, in the package's test, fails while
+    a page of `src/paths.ts` has no rewrite or a rewrite names no page, so Classifica (T15) brings its own.
+  - **Variables.** `VITE_GARDEN_ADDRESS` is set for Production and Preview, and reaches only deployments built after
+    it changes. `VITE_SEPOLIA_RPC_URL` is not set: the app reads the public endpoint of Zama's preset, which it was
+    tested against. An endpoint set there must answer `eth_getLogs` over 10,000 blocks, the Arena's ranges, and its
+    URL ends up in the page, key included.
+  - **Headers.** Every path is served with `Cross-Origin-Opener-Policy: same-origin` and
+    `Cross-Origin-Embedder-Policy: credentialless`. They make the page cross-origin isolated, so the SDK gets
+    `SharedArrayBuffer` and proves an input on `navigator.hardwareConcurrency` threads inside its worker. Measured on
+    11 December 2026 in Chrome 158 on a 10-core Mac, against Season 0's Garden and Zama's Sepolia relayer, an
+    encryption took 3.5 seconds instead of 6.1, and the first one, which fetches the keys, 7.0 instead of 9.3. The
+    proof itself went from 3.3 seconds to 0.7. The rest, about 2.8 seconds, is the relayer's, mostly the SDK's fixed
+    2.5-second wait before it first asks for the result.
+    - Every path, not only the pages. The encrypt worker's script must carry COEP itself, or the browser refuses to
+      start it in an isolated page (`coep-frame-resource-needs-coep-header`), and the SDK proves on the page's thread.
+      `scripts/vercel.ts` fails if the header covers less.
+    - `credentialless`, not `require-corp`. Chrome, Edge and Firefox isolate the page with either, and for this app
+      the two are alike: it loads nothing from another origin but CORS fetches (Sepolia's endpoint, the relayer, the
+      keys on S3). Safari does not know `credentialless`, so it stays single-threaded, as without the headers. With
+      `require-corp` it would be isolated and take the threaded path, which nobody has tried on WebKit, MetaMask
+      Mobile's browser on iOS included. Android's WebView, MetaMask Mobile's on Android, is never isolated.
+    - The wallet. It is injected (`window.ethereum`), never a window the page opens, so COOP has nothing to cut. In
+      Chrome, MetaMask 13.61 injected its provider and answered under the headers. Its prompts (the connection, the
+      permit, a transaction) need an onboarded wallet, so they are checked on the pull request's preview, and the
+      headers stay only while they work.
+    - What the headers rule out later: a connector that opens a popup (Coinbase Wallet's SDK, WalletConnect's modal,
+      a social login), and anything from another origin that is neither a CORS fetch nor loaded without cookies.
+    - On a preview, Vercel's toolbar loads a frame from `vercel.live` that sends no COEP, so the browser blocks it and
+      logs an error (vercel/vercel#16040). That is the toolbar, not the app; production has none.
 - **On a local node.** `pnpm --filter garden anvil` starts an anvil with Zama's cleartext stack and Season 0's Garden,
   and writes `packages/app/.env.anvil.local`, which git ignores; `pnpm --filter app dev --mode anvil` then plays on it
   (`src/chain.ts`). The cleartext stack's gateway settings, which the SDK's anvil preset lacks, come from that file,

@@ -55,7 +55,8 @@ white and on its tint).
 | System monospace | Addresses and hashes. | `--font-mono` |
 
 - Both faces are served by the app (`src/assets/fonts`, Latin subset, under the SIL Open Font License 1.1). A font
-  CDN would tell a third party who plays, and COEP (T16) would refuse a cross-origin font that does not opt in.
+  CDN would tell a third party who plays, and the page is cross-origin isolated (`SEASON0.md` §4, On Vercel), which
+  turns away any cross-origin resource that is neither a CORS fetch nor loaded without cookies.
 - **Figures are set in Manrope**, with tabular numerals: Marcellus draws its 1 like a capital I. A number inside a
   title goes in `.figure` (`Cristallo <span className="figure">n. 1</span>`), or the title reads "n. I".
 - The wordmark is ATLANTYSM in Marcellus capitals, spaced 0.16em, after the Monolith's sign.

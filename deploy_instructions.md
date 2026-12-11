@@ -187,6 +187,9 @@ Skip this if you only deployed — a deploy does not change an ABI.
 
 ## 7. Deploy the client to Vercel
 
+> Since T16 the repo's `vercel.json` builds Season 0's app (`packages/app`), not this client: see
+> `docs/SEASON0.md` §4, "On Vercel". The settings below are the MVP's, kept as a record.
+
 `vercel.json` at the repo root already carries the build configuration, so importing the repo is
 usually enough. If Vercel asks, or the detected defaults differ:
 
