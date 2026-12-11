@@ -138,16 +138,20 @@ element. It shows an element only to an account that has decrypted it in this se
 so every other player's crystal is the dodecahedron. Its note says whose it is and what it did: "tuo · è entrato",
 "ha vinto".
 
-- **A lobby** (`<LobbyCard />`) is a card: its number, the crystal waiting in it, the stake and the crystal's public
-  record in sunk wells (`.arena-facts`). The player's own says *La tua sfida* on the glass, in small capitals, and
+- **A lobby** (`<LobbyCard />`) is a card: its number, the crystal waiting in it, the stake and the crystal's published
+  results in sunk wells (`.arena-facts`). The player's own says *La tua sfida* on the glass, in small capitals, and
   offers *Annulla la sfida* only once its timeout has passed, saying until then from when. Another player's offers
-  *Entra nella sfida*, which asks which crystal first, under a hairline, with *Combatti* and *Indietro*: the duel is
-  fought at once.
+  *Entra nella sfida* to a player with a crystal that is not waiting, and says otherwise what is missing. It asks which
+  crystal first, under a hairline, with *Combatti* and *Indietro*: the duel is fought at once.
 - **A duel** (`<DuelCard />`) is a card: its season as the label, its number, the two crystals face to face with
   *contro* between them, and the stake. While its result waits, a line under a hairline says until when it counts for
   its season, with a `<time>` that holds the exact second, and *Pubblica il risultato*. Once published, who won is said
   on the glass (`.duel-card__outcome`), from the player's side when one of the crystals is its own.
 - **Opening a lobby** (`<OpenLobby />`) is a card of its own above the lobbies, as the forge is above the crystals.
+- **What could not be read** is said once at the top of the page, in one alert with *Riprova*, and the cards that wait
+  on it stop saying that they wait. When a card leaves its list with the button the player pressed (a lobby joined or
+  cancelled, someone else's duel published), the focus goes to the list's title; when opening a lobby takes the
+  player's last free crystal, to the title of *Apri una sfida*.
 - **Times** are written in the player's time zone, to the minute, after "prima delle" or "dalle": "12:34 di domenica
   13 dicembre (CET)" (`formatMoment`). A deadline is rounded down and a start up, so that the words are never too late
   or too early. Durations come from Garden in the largest unit that says them exactly: "24 ore", "1 ora".

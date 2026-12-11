@@ -23,8 +23,9 @@ export function CrystalChip({ tokenId, element, note }: { tokenId: bigint; eleme
       <div className="crystal-chip__name">
         <p>
           Cristallo <span className="figure">n. {formatCount(tokenId)}</span>
-          {note && <span className="crystal-chip__note"> · {note}</span>}
         </p>
+        {/* A line of its own: beside the number it wrapped in the middle on a narrow card. */}
+        {note && <p className="crystal-chip__note">{note}</p>}
         {kind === "sealed" ? <span className="sealed-tag">Velato</span> : <ElementTag element={kind} />}
       </div>
     </div>

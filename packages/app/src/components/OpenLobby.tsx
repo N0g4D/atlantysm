@@ -27,12 +27,15 @@ export function OpenLobby({
   player,
   crystals,
   params,
+  stalled,
   onOpened,
 }: {
   player: Address;
   /** The player's crystals, or undefined while they are read. */
   crystals: readonly CrystalState[] | undefined;
   params: GardenParams | undefined;
+  /** A read this card waits on failed: the page says so, with a way to read it again, and the card stops saying it waits. */
+  stalled: boolean;
   onOpened: (lobbyId: bigint | undefined, tokenId: bigint, stake: bigint) => void;
 }) {
   const config = useConfig();
@@ -45,6 +48,7 @@ export function OpenLobby({
   // One lobby at a time. The disabled button stops a second click once React has drawn it, which can come after a
   // second click in the same task: this guard does not wait for that.
   const inFlight = useRef(false);
+  const heading = useRef<HTMLHeadingElement>(null);
 
   const free = crystals?.filter((crystal) => crystal.openLobby === 0n) ?? [];
   const choice = free.find((crystal) => crystal.tokenId.toString() === chosen) ?? free[0];
@@ -67,6 +71,8 @@ export function OpenLobby({
     }
     inFlight.current = true;
     const tokenId = choice.tokenId;
+    // The player's last free crystal takes the form with it once it waits: the focus then goes to the card's title.
+    const last = free.length === 1;
     try {
       const receipt = await sendToGarden(
         config,
@@ -80,6 +86,7 @@ export function OpenLobby({
       // The receipt is the authority: the crystal waits in its lobby now, whatever the endpoint answers next.
       await arena.opened(receipt.blockNumber, tokenId, opened?.args.lobbyId);
       onOpened(opened?.args.lobbyId, tokenId, stake);
+      if (last) heading.current?.focus();
     } catch (error) {
       setState({ step: "failed", error: error instanceof Error ? error : new Error(String(error)) });
     } finally {
@@ -90,7 +97,9 @@ export function OpenLobby({
   return (
     <section className="card open-lobby" aria-labelledby="apri">
       <p className="eyebrow">Una nuova sfida</p>
-      <h2 id="apri">Apri una sfida</h2>
+      <h2 id="apri" ref={heading} tabIndex={-1}>
+        Apri una sfida
+      </h2>
       {params ? (
         <>
           <p>
@@ -105,12 +114,12 @@ export function OpenLobby({
           </p>
         </>
       ) : (
-        <p className="pending">Lettura dei limiti della posta…</p>
+        !stalled && <p className="pending">Lettura dei limiti della posta…</p>
       )}
 
       {crystals === undefined ? (
-        <p className="pending">Lettura dei tuoi cristalli…</p>
-      ) : crystals.length === 0 ? (
+        !stalled && <p className="pending">Lettura dei tuoi cristalli…</p>
+      ) : !params ? null : crystals.length === 0 ? (
         <p>
           Non hai ancora cristalli: forgiane uno in <Link to={PATHS.crystals}>I tuoi cristalli</Link>.
         </p>
@@ -149,7 +158,7 @@ export function OpenLobby({
             />
           </label>
           <div className="actions" aria-live="polite">
-            <button type="submit" disabled={!params || busy}>
+            <button type="submit" disabled={busy}>
               {state.step === "checking"
                 ? "Verifica…"
                 : state.step === "confirming"

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { appChain } from "../chain";
 import { parseEventLogs, type Address } from "viem";
 import { useConfig } from "wagmi";
 import { gardenAddress } from "../env";
@@ -31,6 +32,7 @@ type LobbyState =
 export function LobbyCard({
   lobby,
   player,
+  connected,
   free,
   params,
   now,
@@ -40,6 +42,8 @@ export function LobbyCard({
   lobby: OpenLobby;
   /** The connected account on the app's chain, if any: without one the card shows the lobby and nothing to do. */
   player: Address | undefined;
+  /** Whether a wallet is connected, if on another chain: the card then says to change chain, not to connect. */
+  connected: boolean;
   /** The player's crystals that are not waiting in a lobby, or undefined while they are read. */
   free: readonly CrystalState[] | undefined;
   params: GardenParams | undefined;
@@ -142,7 +146,8 @@ export function LobbyCard({
           <dd>{formatCount(lobby.stake)} MANA</dd>
         </div>
         <div>
-          <dt>Duelli del cristallo</dt>
+          {/* Garden counts a duel in the record only once its result is published. */}
+          <dt>Risultati pubblicati</dt>
           <dd>
             {lobby.wins + lobby.losses === 0
               ? "nessuno"
@@ -176,7 +181,9 @@ export function LobbyCard({
           )}
         </div>
       ) : !player ? (
-        <p className="muted">Collega il wallet per entrare con un tuo cristallo.</p>
+        <p className="muted">
+          {connected ? `Passa a ${appChain.name}` : "Collega il wallet"} per entrare con un tuo cristallo.
+        </p>
       ) : choosing ? (
         <div className="lobby-card__join">
           {free === undefined ? (
@@ -204,7 +211,7 @@ export function LobbyCard({
               </label>
               <p className="muted">
                 Il duello si combatte subito. Il tuo cristallo mette in palio {formatCount(lobby.stake)} MANA se il suo
-                MANA li copre, e il risultato resta cifrato finché qualcuno non lo pubblica.
+                MANA li copre, e il risultato conta quando qualcuno lo pubblica.
               </p>
             </>
           )}
@@ -233,10 +240,21 @@ export function LobbyCard({
             )}
           </div>
         </div>
+      ) : free !== undefined && free.length === 0 ? (
+        // Offered only with a crystal to bring: the choice that follows always has one to focus.
+        <p className="muted">
+          Per entrare ti serve un cristallo che non aspetti già in una sfida: forgiane uno in{" "}
+          <Link to={PATHS.crystals}>I tuoi cristalli</Link>.
+        </p>
       ) : (
         <div className="actions">
-          <button ref={enter} type="button" onClick={() => setState({ step: "choosing" })}>
-            Entra nella sfida
+          <button
+            ref={enter}
+            type="button"
+            onClick={() => setState({ step: "choosing" })}
+            disabled={free === undefined}
+          >
+            {free === undefined ? "Lettura dei tuoi cristalli…" : "Entra nella sfida"}
           </button>
         </div>
       )}

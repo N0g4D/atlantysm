@@ -610,8 +610,11 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
     MANA or at the maximum, or a hold. The card says it, and nothing else does.
 - **The Arena** (T14) lists the open lobbies, opens one with a crystal of the player's that is not waiting and a stake
   within `MIN_STAKE` and `MAX_STAKE`, cancels the player's own once `LOBBY_TIMEOUT` has passed, and joins another
-  player's with one of the player's crystals, after asking which. It lists the duels of the crystals the player holds,
-  and every other duel waiting for its result. A visitor without a wallet sees the lobbies and the pending duels.
+  player's with one of the player's crystals, after asking which; it offers to join only to a player with a crystal that
+  is not waiting. It lists the duels of the crystals the player holds, and every other duel waiting for its result. A
+  visitor without a wallet sees the lobbies and the pending duels. A read that fails (Garden's parameters, the chain's
+  time, one of the player's crystals) is said once at the top of the page with a way to read it again, rather than
+  leaving a card waiting or a list shorter than it is.
   - Nothing in the Arena decrypts a player's secret or asks for a permit. A crystal shows its element there only if the
     account has decrypted it in this session (`secrets.tsx`), on the page of its crystals; every other is sealed. The
     choice of a crystal names what the player has decrypted of it, since the crystal is the move.
@@ -619,6 +622,11 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
 - **Publishing.** For a pending duel, the app reads the outcome's handle from `duelOf`, fetches its public decryption
   and the KMS proof through the SDK (`decryptPublicValues`, asked again while the relayer says it is not ready), and
   calls `publish`. Any visitor with a wallet can do it, with no permit and no signature but the transaction's.
+  - Before asking the relayer, the SDK reads the ACL at the endpoint's latest block. Right after a join, a node a block
+    behind refuses: "Handle … is not allowed for public decryption". SDK 3.9.0 wraps that in an error it does not mark
+    retryable, and only the message survives its worker, so the app matches the message and asks again, as it does
+    for a value not ready yet (`publicGrantNotSeen`, `secrets.tsx`). A duel the endpoint answers with zeros, not seen yet,
+    is read again for a few seconds; one published meanwhile by someone else is said so, without a transaction.
   - A result counts for its season only if published before `SEASON_CLOSE_DELAY` after the season's end (RULES.md §8).
     Next to every pending duel the Arena says until when, rounded down to the minute in the player's time zone, and
     once the chain's time has passed it, that a result published now counts only in the records. The chain's time is
@@ -626,12 +634,16 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
     the deadline next to the season's countdown.
 - **Reads** go through view functions. There is no indexer in Season 0.
   - The Arena reads the open lobbies with `openLobbies` and `lobbyOf`, and every duel with `duelOf`, every 20 seconds,
-    and from a receipt's block on after the player's own writes, as the crystals are.
+    and from a receipt's block on after the player's own writes, as the crystals are. A publication also reads both
+    crystals again from its block, since their records changed. Without a floor, `lastDuelId` and the duels may come from
+    nodes a block apart, and a duel the later node has not seen comes back as zeros: a duel with no season is left out
+    until the next read.
   - The one exception is a published duel's winner, which Garden keeps only in its `DuelPublished` event. The app looks
     for the player's published duels by id with `eth_getLogs`, from the start of the earliest one's season, in ranges of
     10,000 blocks: Sepolia's public endpoint refuses 50,000. The first block is bounded without asking for it, since
     Sepolia makes at most one block per 12-second slot; on a local node the search starts at 0. A result is public and
-    never changes, so it is read once, and a result the page published itself comes from its receipt.
+    never changes, so it is read once, and a result the page published itself comes from its receipt. A result the
+    endpoint does not show yet is asked for again every ten seconds, while the others stay on the page.
 - **Garden's address** comes from `VITE_GARDEN_ADDRESS`, never from the code: a fix is a new deployment (§2), and
   pointing the app at it changes a setting. For development, `packages/app/.env.example` holds Season 0's Garden, as
   `docs/season0-deployment.md` records it: copy it to `.env`, which git ignores, as in `packages/contracts`. On Vercel

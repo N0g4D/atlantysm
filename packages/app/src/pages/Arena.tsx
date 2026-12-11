@@ -8,7 +8,7 @@ import { Notices, useNotices } from "../components/Notices";
 import { OpenLobby } from "../components/OpenLobby";
 import { connectProblem, useConnectWallet } from "../components/Wallet";
 import { gardenAddress, gardenProblem } from "../env";
-import { counted, describeError, formatCount, formatDuration, fragment } from "../format";
+import { counted, describeError, formatCount, formatDuration, fragment, revertName } from "../format";
 import {
   useChainTime,
   useCrystals,
@@ -77,11 +77,19 @@ function ArenaBody({ player, connected }: { player: Address | undefined; connect
   const notices = useNotices();
   const lobbiesHeading = useRef<HTMLHeadingElement>(null);
   const duelsHeading = useRef<HTMLHeadingElement>(null);
+  const othersHeading = useRef<HTMLHeadingElement>(null);
 
-  // The player's crystals as read now, once every one of them has answered or failed. A crystal sold since the list was
-  // read is left out.
+  // The player's crystals as read now, once every one of them has answered. A crystal sold or shattered since the list
+  // was read is left out; one whose read failed for another reason leaves the whole list unknown, and says so (below),
+  // rather than telling the player it has fewer crystals than it has.
+  const failedReads = reads.filter(
+    (read) => read.isError && read.data === undefined && revertName(read.error) !== "ERC721NonexistentToken",
+  );
   const crystals = useMemo<CrystalState[] | undefined>(() => {
     if (!player || !owned.data || reads.some((read) => read.isPending)) return undefined;
+    if (reads.some((read) => read.isError && !read.data && revertName(read.error) !== "ERC721NonexistentToken")) {
+      return undefined;
+    }
     return reads.flatMap((read) =>
       read.data && read.data.owner.toLowerCase() === player.toLowerCase() ? [read.data] : [],
     );
@@ -104,7 +112,7 @@ function ArenaBody({ player, connected }: { player: Address | undefined; connect
   const resultOf = (duel: DuelState): ResultRead | undefined =>
     duel.published
       ? {
-          result: results.data?.get(duel.id),
+          result: results.data?.found.get(duel.id),
           error: results.isError ? results.error : undefined,
           retry: () => void results.refetch(),
         }
@@ -113,27 +121,50 @@ function ArenaBody({ player, connected }: { player: Address | undefined; connect
   const now = time.data;
   const delay = params.data ? formatDuration(params.data.seasonCloseDelay) : undefined;
 
+  // What could not be read, said once at the top with one way to read it again: without Garden's parameters there are
+  // no stake bounds, deadlines or cancel times; without the chain's time no deadline can be called past.
+  const unread: { what: string; error: Error | null; retry: () => Promise<unknown> }[] = [
+    params.isError ? { what: "i parametri del Garden", error: params.error, retry: params.refetch } : undefined,
+    time.isError && time.data === undefined
+      ? { what: "l'ora della catena", error: time.error, retry: time.refetch }
+      : undefined,
+    failedReads.length > 0
+      ? {
+          what: failedReads.length === 1 ? "uno dei tuoi cristalli" : "alcuni dei tuoi cristalli",
+          error: failedReads[0]!.error,
+          retry: () => Promise.all(failedReads.map((read) => read.refetch())),
+        }
+      : undefined,
+  ].filter((problem): problem is NonNullable<typeof problem> => problem !== undefined);
+
   /** When a card goes away with the button the player pressed, the focus goes to its list's title. */
   const focus = (heading: RefObject<HTMLHeadingElement>) => {
     heading.current?.focus();
     heading.current?.scrollIntoView({ block: "nearest" });
   };
 
-  const duelCard = (duel: DuelState) => (
+  // A duel of the player's stays in its list once published, with its result; any other leaves the list of those
+  // waiting, and the focus goes to that list's title.
+  const duelCard = (duel: DuelState, stays: boolean) => (
     <li key={duel.id.toString()}>
       <DuelCard
         duel={duel}
         player={player}
+        connected={connected}
         mine={mine}
         params={params.data}
         now={now}
         result={resultOf(duel)}
-        onPublished={(published, result) =>
+        stays={stays}
+        onSettled={(settled, result) => {
           notices.add(
-            `published-${published.id}`,
-            `Risultato del duello n. ${formatCount(published.id)} pubblicato: ha vinto il cristallo n. ${formatCount(result.winner)}.`,
-          )
-        }
+            `published-${settled.id}`,
+            result
+              ? `Risultato del duello n. ${formatCount(settled.id)} pubblicato: ha vinto il cristallo n. ${formatCount(result.winner)}.`
+              : `Il risultato del duello n. ${formatCount(settled.id)} era già stato pubblicato.`,
+          );
+          if (!stays) focus(othersHeading);
+        }}
       />
     </li>
   );
@@ -142,11 +173,27 @@ function ArenaBody({ player, connected }: { player: Address | undefined; connect
     <div className="page arena-layout">
       <div className="arena-top">
         <Notices notices={notices.list} onDismiss={notices.dismiss} />
+        {unread.length > 0 && (
+          <div className="actions arena-top__problem">
+            <p role="alert">
+              Lettura non riuscita: {unread.map((problem) => problem.what).join(", ")} (
+              {fragment(describeError(unread[0]!.error ?? new Error("errore sconosciuto")))}).
+            </p>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => unread.forEach((problem) => void problem.retry())}
+            >
+              Riprova
+            </button>
+          </div>
+        )}
         {player ? (
           <OpenLobby
             player={player}
             crystals={crystals}
             params={params.data}
+            stalled={params.isError || failedReads.length > 0}
             onOpened={(lobbyId, tokenId, stake) =>
               notices.add(
                 `opened-${tokenId}`,
@@ -167,8 +214,8 @@ function ArenaBody({ player, connected }: { player: Address | undefined; connect
           {lobbies.data && <p className="muted">{counted(lobbies.data.length, "sfida", "sfide")}</p>}
         </header>
         <p className="arena-section__about muted">
-          Di una sfida si vedono il cristallo che aspetta, la posta e i duelli che il cristallo ha già combattuto:
-          l'elemento e il livello restano segreti.
+          Di una sfida si vedono il cristallo che aspetta, la posta e i risultati pubblicati dei suoi duelli. Il livello
+          del cristallo lo legge solo chi lo possiede, l'elemento anche chi lo ha posseduto prima.
         </p>
         <List
           query={lobbies}
@@ -182,6 +229,7 @@ function ArenaBody({ player, connected }: { player: Address | undefined; connect
               <LobbyCard
                 lobby={lobby}
                 player={player}
+                connected={connected}
                 free={free}
                 params={params.data}
                 now={now}
@@ -195,7 +243,7 @@ function ArenaBody({ player, connected }: { player: Address | undefined; connect
                 onFought={(duel) => {
                   notices.add(
                     `fought-${duel.id}`,
-                    `Duello n. ${formatCount(duel.id)} combattuto: il risultato è cifrato finché qualcuno non lo pubblica.`,
+                    `Duello n. ${formatCount(duel.id)} combattuto: il risultato conta quando qualcuno lo pubblica.`,
                   );
                   focus(duelsHeading);
                 }}
@@ -232,7 +280,7 @@ function ArenaBody({ player, connected }: { player: Address | undefined; connect
               empty="I tuoi cristalli non hanno ancora combattuto."
               className="duel-list"
             >
-              {(myDuels ?? []).map(duelCard)}
+              {(myDuels ?? []).map((duel) => duelCard(duel, true))}
             </List>
           )}
         </section>
@@ -240,24 +288,26 @@ function ArenaBody({ player, connected }: { player: Address | undefined; connect
 
       <section className="arena-section" aria-labelledby="da-pubblicare">
         <header className="arena-section__header">
-          <h2 id="da-pubblicare">{player ? "Altri duelli da pubblicare" : "Duelli da pubblicare"}</h2>
+          <h2 id="da-pubblicare" ref={othersHeading} tabIndex={-1}>
+            {player ? "Altri duelli da pubblicare" : "Duelli da pubblicare"}
+          </h2>
           {othersPending && <p className="muted">{counted(othersPending.length, "duello", "duelli")}</p>}
         </header>
         <p className="arena-section__about muted">
-          Il risultato di un duello resta cifrato finché qualcuno non lo pubblica, con la prova della decifratura che il
-          Garden verifica. Chiunque può farlo, così nessuno lo blocca restando lontano; chi pubblica paga il gas. Il
-          risultato conta per la classifica della stagione in cui il duello si è combattuto solo se arriva{" "}
-          {delay ? `meno di ${delay} dopo la fine della stagione` : "entro il termine scritto accanto al duello"}; dopo,
-          conta solo nei record dei cristalli.
+          Appena il duello è combattuto, chiunque può decifrarne il risultato; conta quando qualcuno lo pubblica, con la
+          prova della decifratura che il Garden verifica. Chiunque può farlo, così nessuno lo blocca restando lontano;
+          chi pubblica paga il gas. Il risultato conta per la classifica della stagione in cui il duello si è combattuto
+          solo se arriva {delay ? `meno di ${delay} dopo la fine della stagione` : "poco dopo la fine della stagione"};
+          dopo, conta solo nei record dei cristalli.
         </p>
         <List
           query={split ? duels : owned}
           reading="Lettura dei duelli…"
           failed="Lettura dei duelli non riuscita"
-          empty="Nessun altro duello aspetta il suo risultato."
+          empty={player ? "Nessun altro duello aspetta il suo risultato." : "Nessun duello aspetta il suo risultato."}
           className="duel-list"
         >
-          {(othersPending ?? []).map(duelCard)}
+          {(othersPending ?? []).map((duel) => duelCard(duel, false))}
         </List>
       </section>
     </div>

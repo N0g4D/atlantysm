@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useZamaSDK } from "@zama-fhe/react-sdk";
 import { useRef, useState } from "react";
 import { parseEventLogs, type Address } from "viem";
+import { appChain } from "../chain";
 import { useConfig } from "wagmi";
 import { gardenAddress } from "../env";
 import { describeError, formatCount, formatMoment, fragment, isoOf, revertName } from "../format";
@@ -18,7 +19,7 @@ import {
   type GardenParams,
 } from "../garden/reads";
 import { sendToGarden, type WriteStep } from "../garden/write";
-import { decryptWhenReady, RELAYER_TIMEOUT } from "../secrets";
+import { decryptWhenReady, publicGrantNotSeen, RELAYER_TIMEOUT } from "../secrets";
 import { CrystalChip } from "./CrystalChip";
 import "./DuelCard.css";
 
@@ -47,22 +48,32 @@ export interface ResultRead {
 export function DuelCard({
   duel,
   player,
+  connected,
   mine,
   params,
   now,
   result,
-  onPublished,
+  stays,
+  onSettled,
 }: {
   duel: DuelState;
   /** The connected account on the app's chain, if any: publishing is a transaction. */
   player: Address | undefined;
+  /** Whether a wallet is connected, if on another chain: the card then says to change chain, not to connect. */
+  connected: boolean;
   /** The viewer's crystals, by id: their element shows when the viewer has decrypted it. */
   mine: ReadonlyMap<bigint, CrystalState>;
   params: GardenParams | undefined;
   now: bigint | undefined;
   /** For a published duel: its result as read so far. */
   result: ResultRead | undefined;
-  onPublished: (duel: DuelState, result: DuelResult) => void;
+  /**
+   * Whether the card stays in its list once the duel is published: a duel of the player's does, with its result; any
+   * other leaves the list of those waiting, and the page moves the focus to that list's title.
+   */
+  stays: boolean;
+  /** The duel is published: by this card, with its result, or by someone else before it (`undefined`). */
+  onSettled: (duel: DuelState, result: DuelResult | undefined) => void;
 }) {
   const config = useConfig();
   const sdk = useZamaSDK();
@@ -82,6 +93,12 @@ export function DuelCard({
   const creator = mine.get(duel.creatorCrystal);
   const challenger = mine.get(duel.challengerCrystal);
 
+  /** Moves the focus to the card's title, but only if the player is still on this card. */
+  function focusTitle(): void {
+    const focused = document.activeElement;
+    if (focused === null || focused === document.body || article.current?.contains(focused)) heading.current?.focus();
+  }
+
   async function publish(): Promise<void> {
     if (!player || gardenAddress === undefined || acting.current) return;
     acting.current = true;
@@ -90,18 +107,22 @@ export function DuelCard({
       // The outcome's handle is read from Garden, as `publish` will check it: never one the page kept.
       const stored = await readDuel(config, duel.id);
       if (stored.published) {
-        // Someone else published it since the list was read: the list says so at its next read.
+        // Someone else published it since the list was read: the list says so at its next read, and the page now.
         await queryClient.invalidateQueries({ queryKey: gardenKeys.duels, exact: true });
         setState({ step: "idle" });
+        onSettled(duel, undefined);
+        if (stays) focusTitle();
         return;
       }
       setState({ step: "decrypting" });
       // On Sepolia the coprocessors compute the outcome after the duel's block, and the relayer answers only once it
-      // is ready: asked again a few times, with the wait shown (secrets.tsx).
+      // is ready; the SDK's own read of the ACL may also come from a node behind the duel. Both are asked again a few
+      // times, with the wait shown (secrets.tsx).
       const outcome = await decryptWhenReady(
         () => sdk.decryption.decryptPublicValues([stored.creatorWins], { timeout: RELAYER_TIMEOUT }),
         (step) =>
           setState(step.step === "waiting" ? { step: "waiting", seconds: step.seconds } : { step: "decrypting" }),
+        publicGrantNotSeen,
       );
       const creatorWon = outcome.clearValues[stored.creatorWins];
       if (typeof creatorWon !== "boolean") throw new Error("il relayer non ha restituito l'esito del duello");
@@ -122,15 +143,19 @@ export function DuelCard({
       setState({ step: "idle" });
       // The receipt is the authority: the duel is published now, whatever the endpoint answers next.
       await arena.published(receipt.blockNumber, duel.id, settled);
-      onPublished(duel, settled);
-      // The button the player pressed is gone with the pending state: the focus goes to the duel's title.
-      const focused = document.activeElement;
-      if (focused === null || focused === document.body || article.current?.contains(focused)) heading.current?.focus();
+      onSettled(duel, settled);
+      // The button the player pressed is gone with the pending state: the focus goes to the duel's title, if the card
+      // stays; otherwise the page has moved it to the list's.
+      if (stays) focusTitle();
     } catch (error) {
       const failure = error instanceof Error ? error : new Error(String(error));
-      // Published by someone else between the read and the call: the list is read again, and the card follows it.
+      // Published by someone else between the read and the call: as if the read had found it so.
       if (revertName(failure) === "AlreadyPublished") {
         void queryClient.invalidateQueries({ queryKey: gardenKeys.duels, exact: true });
+        setState({ step: "idle" });
+        onSettled(duel, undefined);
+        if (stays) focusTitle();
+        return;
       }
       setState({ step: "failed", error: failure });
     } finally {
@@ -188,7 +213,7 @@ export function DuelCard({
             (late ? (
               <p className="duel-card__deadline">
                 Il termine per la stagione {formatCount(duel.season)} è scaduto alle{" "}
-                <time dateTime={isoOf(deadline)}>{formatMoment(deadline, "up")}</time>: pubblicato ora, il risultato
+                <time dateTime={isoOf(deadline)}>{formatMoment(deadline, "down")}</time>: pubblicato ora, il risultato
                 conta solo nei record dei due cristalli.
               </p>
             ) : (
@@ -208,7 +233,9 @@ export function DuelCard({
               {state.step === "failed" && <p role="alert">{publishProblem(state.error)}</p>}
             </div>
           ) : (
-            <p className="muted">Collega il wallet per pubblicarlo: chiunque può farlo.</p>
+            <p className="muted">
+              {connected ? `Passa a ${appChain.name}` : "Collega il wallet"} per pubblicarlo: chiunque può farlo.
+            </p>
           )}
         </div>
       )}

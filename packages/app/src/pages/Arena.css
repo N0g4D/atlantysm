@@ -15,7 +15,8 @@
   display: grid;
 }
 
-.arena-top > .notices:not(:empty) {
+.arena-top > .notices:not(:empty),
+.arena-top__problem {
   margin-bottom: var(--space-4);
 }
 

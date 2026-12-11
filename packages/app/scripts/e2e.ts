@@ -487,7 +487,7 @@ async function play(page: Page, app: string, rpcUrl: string, garden: Address): P
   // 9. A second crystal, which stays sealed.
   await page.eval(`window.__t.click(${JSON.stringify(CHARGE_TEXT)})`);
   await page.until("card 2", "window.__t.cardText(2)?.includes('Velato')");
-  if (process.env.E2E_SHOTS) await screenshots(page, process.env.E2E_SHOTS);
+  if (process.env.E2E_SHOTS) await screenshots(page, process.env.E2E_SHOTS, "crystals");
 
   // 10. Another account sees nothing of A's; back on A, everything is sealed, and the SDK asks for a new permit.
   await page.eval(`localStorage.setItem('e2e.account', '${B}'); window.__mockWallet.setAccount('${B}')`);
@@ -714,6 +714,10 @@ async function duel(
     (await text()).includes("Tutti i tuoi cristalli aspettano già in una sfida."),
     "a waiting crystal cannot open another",
   );
+  check(
+    await page.eval("document.activeElement?.id === 'apri'"),
+    "with its last free crystal gone into the lobby, the focus is on the card's title",
+  );
 
   // 17. B reads its own crystal, and sees A's sealed; it joins with a double click.
   await as(B);
@@ -778,6 +782,8 @@ async function duel(
     { forC, now },
   );
 
+  if (process.env.E2E_SHOTS) await screenshots(page, process.env.E2E_SHOTS, "arena-visitor");
+
   // 19. B publishes with a double click: no signature, one transaction, the winner by the rules.
   await as(B);
   await page.until("B's duel", "!!window.__t.button('Pubblica il risultato', window.__t.article('Duello', 1))");
@@ -812,9 +818,10 @@ async function duel(
     after,
   );
 
-  // 21. A finds the result too, read from the chain, and cancels a lobby once its timeout has passed.
+  // 21. A finds the result too, and cancels a lobby once its timeout has passed. A reload first: B's page knew the result
+  // from its own receipt, and a fresh page can only find it in the chain's DuelPublished event.
   await as(A);
-  await go("L'Arena", "/arena");
+  await page.load(`${app}/arena`);
   await page.until("A's result", "/ha (vinto|perso) il duello/.test(window.__t.articleText('Duello', 1) ?? '')");
   check(
     ((await article("Duello", 1)) ?? "").includes(`Il tuo cristallo n. 3 ha ${bWon ? "perso" : "vinto"} il duello.`),
@@ -824,6 +831,7 @@ async function duel(
   await page.eval("window.__t.click('Apri la sfida')");
   await page.until("lobby 3", "!!window.__t.article('Sfida', 3)");
   check(!((await article("Sfida", 3)) ?? "").includes("Annulla la sfida"), "a lobby cannot be cancelled at once");
+  if (process.env.E2E_SHOTS) await screenshots(page, process.env.E2E_SHOTS, "arena-player");
   await warp(24 * 3600 + 60);
   await page.load(`${app}/arena`);
   await page.until("the cancel", "!!window.__t.button('Annulla la sfida', window.__t.article('Sfida', 3))");
@@ -868,10 +876,11 @@ async function duel(
   await gasless(1, "a late publication");
 }
 
-async function screenshots(page: Page, folder: string): Promise<void> {
-  for (const [name, width, height, mobile] of [
-    ["crystals-desktop", 1440, 900, false],
-    ["crystals-mobile", 390, 844, true],
+/** The page as it is, at a desktop's width and a phone's, into `folder` as `<name>-desktop.png` and `<name>-mobile.png`. */
+async function screenshots(page: Page, folder: string, name: string): Promise<void> {
+  for (const [size, width, height, mobile] of [
+    ["desktop", 1440, 900, false],
+    ["mobile", 390, 844, true],
   ] as const) {
     await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: mobile ? 2 : 1, mobile });
     await sleep(400);
@@ -881,7 +890,7 @@ async function screenshots(page: Page, folder: string): Promise<void> {
       captureBeyondViewport: true,
       clip: { x: 0, y: 0, width, height: Math.ceil(contentSize.height), scale: 1 },
     });
-    writeFileSync(join(folder, `${name}.png`), Buffer.from(shot.data, "base64"));
+    writeFileSync(join(folder, `${name}-${size}.png`), Buffer.from(shot.data, "base64"));
   }
   await page.send("Emulation.clearDeviceMetricsOverride");
 }

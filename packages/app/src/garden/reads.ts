@@ -1,4 +1,4 @@
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Address, Hex } from "viem";
 import { getContractEvents } from "viem/actions";
 import { useConfig, type Config } from "wagmi";
@@ -416,6 +416,9 @@ export interface DuelState {
  * Every duel, by id, read again every 20 seconds. Season 0 has no indexer (SEASON0.md §4), and a player's duels are
  * found among them: a page shows those of the player's crystals, and the ones still waiting for their result, which
  * anyone may publish.
+ *
+ * Without a floor, `lastDuelId` and the duels may be read on two nodes a block apart, and a node behind answers a duel
+ * it has not seen with zeros. A fought duel always has a season, from 1, so one without is left out until the next read.
  */
 export function useDuels() {
   const config = useConfig();
@@ -434,32 +437,43 @@ export function useDuels() {
         allowFailure: false,
         contracts: ids.map((id) => ({ ...garden, functionName: "duelOf", args: [id] }) as const),
       });
-      return ids.map((id, index) => {
+      return ids.flatMap((id, index) => {
         const duel = duels[index]!;
-        return {
-          id,
-          creatorCrystal: duel.creatorCrystal,
-          challengerCrystal: duel.challengerCrystal,
-          season: duel.season,
-          stake: duel.stake,
-          published: duel.published,
-        };
+        if (duel.season === 0n) return [];
+        return [
+          {
+            id,
+            creatorCrystal: duel.creatorCrystal,
+            challengerCrystal: duel.challengerCrystal,
+            season: duel.season,
+            stake: duel.stake,
+            published: duel.published,
+          },
+        ];
       });
     },
   });
 }
 
-/** One duel and the handle of its outcome, read now, at the floor of the duels or later. */
+/**
+ * One duel and the handle of its outcome, read now, at the floor of the duels or later. A node that has not seen the
+ * duel yet answers it with zeros, and no season: it is asked again for about ten seconds before the read fails.
+ */
 export async function readDuel(config: Config, duelId: bigint) {
-  const blockNumber = await readBlock(config, gardenKeys.duels);
-  return readContract(config, {
-    address: gardenAddress!,
-    abi: gardenAbi,
-    chainId: appChain.id,
-    functionName: "duelOf",
-    args: [duelId],
-    blockNumber,
-  });
+  for (let attempt = 0; ; attempt++) {
+    const blockNumber = await readBlock(config, gardenKeys.duels);
+    const duel = await readContract(config, {
+      address: gardenAddress!,
+      abi: gardenAbi,
+      chainId: appChain.id,
+      functionName: "duelOf",
+      args: [duelId],
+      blockNumber,
+    });
+    if (duel.season !== 0n) return duel;
+    if (attempt >= 4) throw new Error(`il nodo non mostra ancora il duello n. ${duelId}`);
+    await new Promise((resolve) => setTimeout(resolve, 2_500));
+  }
 }
 
 /** Who won a published duel and who lost: `DuelPublished`, which nothing changes once it is emitted. */
@@ -501,11 +515,20 @@ function blockBefore(head: { number: bigint; timestamp: bigint }, time: bigint):
   return back >= head.number ? 0n : head.number - back;
 }
 
+/** The results of published duels found so far, and the ids whose event the endpoint does not show yet. */
+export interface DuelResults {
+  found: ReadonlyMap<bigint, DuelResult>;
+  missing: readonly bigint[];
+}
+
 /**
  * The results of published duels, by id. Garden keeps no winner in `duelOf`: the result is in the `DuelPublished` event
  * its publication emitted, which is looked for from the start of the duel's season, when it was fought at the earliest.
- * A duel whose event the endpoint does not show yet (a node behind the one that read it as published) fails the read,
- * which is tried again.
+ * - A result already found is never asked for again, and a new set of duels shows the results of the previous one while
+ *   it is read (`keepPreviousData`), so a duel published elsewhere does not blank the others.
+ * - A duel whose event the endpoint does not show yet (a node behind the one that read it as published) is left
+ *   `missing`, and asked for again every ten seconds, while the others are shown.
+ * - A request that fails fails the read, which is tried again (`retry`).
  */
 export function useDuelResults(duels: readonly DuelState[], params: GardenParams | undefined) {
   const config = useConfig();
@@ -514,8 +537,10 @@ export function useDuelResults(duels: readonly DuelState[], params: GardenParams
     queryKey: gardenKeys.results(ids),
     enabled: gardenAddress !== undefined && params !== undefined && ids.length > 0,
     staleTime: Infinity,
+    placeholderData: keepPreviousData,
+    refetchInterval: (query) => ((query.state.data?.missing.length ?? 0) > 0 ? 10_000 : false),
     retry,
-    queryFn: async (): Promise<ReadonlyMap<bigint, DuelResult>> => {
+    queryFn: async (): Promise<DuelResults> => {
       const missing = duels.filter((duel) => !results.has(resultKey(duel.id)));
       if (missing.length > 0) {
         const head = await getBlock(config, { chainId: appChain.id });
@@ -528,7 +553,7 @@ export function useDuelResults(duels: readonly DuelState[], params: GardenParams
           ranges.push([from, from + LOG_RANGE - 1n < head.number ? from + LOG_RANGE - 1n : head.number]);
         }
         const client = config.getClient({ chainId: appChain.id });
-        const found = await Promise.all(
+        const logs = await Promise.all(
           ranges.map(([fromBlock, toBlock]) =>
             getContractEvents(client, {
               address: gardenAddress!,
@@ -541,17 +566,16 @@ export function useDuelResults(duels: readonly DuelState[], params: GardenParams
             }),
           ),
         );
-        for (const log of found.flat()) {
+        for (const log of logs.flat()) {
           rememberResult(log.args.duelId, { winner: log.args.winner, loser: log.args.loser });
         }
       }
-      const read = new Map<bigint, DuelResult>();
+      const found = new Map<bigint, DuelResult>();
       for (const id of ids) {
         const result = results.get(resultKey(id));
-        if (!result) throw new Error(`il risultato del duello n. ${id} non si trova ancora sulla catena`);
-        read.set(id, result);
+        if (result) found.set(id, result);
       }
-      return read;
+      return { found, missing: ids.filter((id) => !found.has(id)) };
     },
   });
 }
@@ -611,12 +635,19 @@ export function useArenaUpdates() {
           duels: (duels) => (duels.some((known) => known.id === duel.id) ? duels : [...duels, duel]),
         },
       ),
-    /** A result published: the duel is settled, and its result known from the receipt. */
+    /** A result published: the duel is settled, its result known from the receipt, and both crystals' records grew. */
     published: (block: bigint, duelId: bigint, result: DuelResult) => {
       rememberResult(duelId, result);
-      return settle(block, [], {
-        duels: (duels) => duels.map((duel) => (duel.id === duelId ? { ...duel, published: true } : duel)),
-      });
+      return settle(
+        block,
+        [
+          [result.winner, undefined],
+          [result.loser, undefined],
+        ],
+        {
+          duels: (duels) => duels.map((duel) => (duel.id === duelId ? { ...duel, published: true } : duel)),
+        },
+      );
     },
   };
 }
