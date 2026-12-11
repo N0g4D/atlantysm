@@ -76,8 +76,9 @@ and the results feed of T14 and the past seasons of T15 wait until after the sub
   season.
 - [ ] **T15 · Classifica and the Monolith.** The season ranking, its countdown, past seasons, and the close button
   when a season is due. The home view filled with the state of the world.
-- [ ] **T16 · Vercel.** Configuration for `packages/app`, the COOP and COEP headers checked against the wallets, and
-  the Garden address from the environment. Alessio points the Vercel project at the app.
+- [x] **T16 · Vercel.** Configuration for `packages/app`, the COOP and COEP headers checked against the wallets, and
+  the Garden address from the environment. Alessio points the Vercel project at the app. Done before T15, so that the
+  app goes live with the pages it has; T15 reaches production when it is merged.
 
 ## M3 — Keeper, documentation, playtest (11 to 13 December)
 
