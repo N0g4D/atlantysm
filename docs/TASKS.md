@@ -86,12 +86,14 @@ T18 is done while the playtest runs. T17 only if there is time: the app publishe
 
 - [ ] **T17 · Keeper.** A Node script using `@zama-fhe/sdk/node` that publishes pending duels and closes seasons
   that are due. Run by hand or on a schedule.
-- [ ] **T18 · Documentation for the judges.** A Season 0 section in the README: what is secret and why the game
+- [x] **T18 · Documentation for the judges.** A Season 0 section in the README: what is secret and why the game
   needs FHE (`RULES.md` §10), how to play, the verified contract addresses, and how to run the tests. Add an
-  outline for the 3-minute video.
+  outline for the 3-minute video. The README now opens with Season 0, the MVP follows it, and the outline is
+  `VIDEO.md`.
 - [ ] **T19 · Playtest.** At least three real players on Sepolia in Season 0's third season, from the app's launch
   until the season can be closed, on 13 December at 12:34 UTC, with their results published before then. Issues fixed
-  or recorded.
+  or recorded. *Not met.* The app went live on the evening of 11 December and no other player came: season 3 holds
+  one duel, fought between two of Alessio's crystals on 11 December and published in time.
 
 ## Submission (Alessio, 13–14 December)
 
