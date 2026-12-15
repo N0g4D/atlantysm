@@ -16,8 +16,6 @@ and the chain learns only who won, with a decryption proof that the contract che
 **Contract** [`Garden` on Sepolia](https://sepolia.etherscan.io/address/0xFbE59756098f26af7A8d8FaA93cdb51b9E313888#code)
 (verified) · **Rules** [`docs/RULES.md`](docs/RULES.md) · **Design** [`docs/SEASON0.md`](docs/SEASON0.md)
 
-Built for the Zama Developer Program, Mainnet Season 5 (Confidential Gaming).
-
 ---
 
 ## Season 0

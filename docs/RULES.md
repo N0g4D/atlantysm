@@ -212,10 +212,10 @@ nerve, and a crystal's price includes what the market believes it is.
 
 ## 11. Season 0 and after
 
-**Season 0** is the testnet period on Sepolia, up to the submission to the Zama Developer Program, Mainnet
-Season 5 (Confidential Gaming), which closes on 14 December 2026. It runs the full loop: forging, MANA, the
-Sanctuary, the Arena and the seasonal ranking, with simulated MANA and charges in Sepolia ETH. Its seasons last
-**3 days** *(parameter)*, so that a full cycle can be seen.
+**Season 0** is the testnet period on Sepolia. It runs the full loop: forging, MANA, the Sanctuary, the Arena and
+the seasonal ranking, with simulated MANA and charges in Sepolia ETH. Its seasons last **3 days** *(parameter)*, so
+that a full cycle can be seen. `Garden` has no owner, so they follow one another by themselves for as long as Zama's
+protocol runs on Sepolia.
 
 **Before mainnet:**
 

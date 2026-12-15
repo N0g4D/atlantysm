@@ -1,8 +1,8 @@
 # Season 0 backlog
 
-> **Deadline:** the Zama Developer Program, Mainnet Season 5 (Confidential Gaming), closes on
-> **14 December 2026 at 23:59 AoE**. The submission needs the contract and the frontend, clear documentation, a
-> 3-minute video pitch by a real person, an X post, and a deployment on Sepolia.
+> **Season 0 is closing.** It was built for the Zama Developer Program, Mainnet Season 5 (Confidential Gaming),
+> whose submissions closed on 14 December 2026 without one from Atlantysm. What is left is T15 and the video; the
+> rest stays out of Season 0, and the game keeps running on Sepolia.
 >
 > The game: [`RULES.md`](RULES.md). The design: [`SEASON0.md`](SEASON0.md). How to work: [`CLAUDE.md`](../CLAUDE.md).
 
@@ -58,10 +58,9 @@ request ticks its task here.
 
 ## M2 — The app (live on Vercel by Friday 11 December)
 
-Season 0's Garden has run since 4 December at 11:34 UTC, and its seasons last three days. The third, the last to
-close before the submission, runs from 10 December at 11:34 UTC: the app goes live during it, and the playtest (T19)
-plays the rest of it and closes it. So the app keeps to what playing needs. T12 and T13 are one pull request (#24),
-and the results feed of T14 and the past seasons of T15 wait until after the submission.
+Season 0's Garden has run since 4 December at 11:34 UTC, and its seasons last three days. The app went live on the
+evening of 11 December, during the third. T12 and T13 are one pull request (#24), and Season 0 leaves out the
+results feed of T14.
 
 - [x] **T10 · Scaffold `packages/app`.** From the `react-wagmi` example of `@zama-fhe/react-sdk` at the installed
   version, on Sepolia, with the Garden ABI taken from the build.
@@ -72,20 +71,18 @@ and the results feed of T14 and the past seasons of T15 wait until after the sub
 - [x] **T12 · La Forgia.** Forging, the list of my crystals, and shattering. Decrypting my crystal on a click.
 - [x] **T13 · Santuario.** Attuning with *rise* or *hold*, the pending states, and the values refreshed afterwards.
 - [x] **T14 · L'Arena.** Open lobbies; opening, cancelling and joining; my duels; publishing pending results; the
-  results feed. The feed waits until after the submission; each pending result says until when it counts for its
-  season.
+  results feed. Season 0 leaves the feed out; each pending result says until when it counts for its season.
 - [ ] **T15 · Classifica and the Monolith.** The season ranking, its countdown, past seasons, and the close button
   when a season is due. The home view filled with the state of the world.
 - [x] **T16 · Vercel.** Configuration for `packages/app`, the COOP and COEP headers checked against the wallets, and
   the Garden address from the environment. Alessio points the Vercel project at the app. Done before T15, so that the
   app goes live with the pages it has; T15 reaches production when it is merged.
 
-## M3 — Keeper, documentation, playtest (11 to 13 December)
-
-T18 is done while the playtest runs. T17 only if there is time: the app publishes results and closes seasons too.
+## M3 — Keeper, documentation, playtest
 
 - [ ] **T17 · Keeper.** A Node script using `@zama-fhe/sdk/node` that publishes pending duels and closes seasons
-  that are due. Run by hand or on a schedule.
+  that are due. Run by hand or on a schedule. *Left out:* the app publishes results and closes seasons, so anyone can
+  keep the game going by hand.
 - [x] **T18 · Documentation for the judges.** A Season 0 section in the README: what is secret and why the game
   needs FHE (`RULES.md` §10), how to play, the verified contract addresses, and how to run the tests. Add an
   outline for the 3-minute video. The README now opens with Season 0, the MVP follows it, and the outline is
@@ -95,14 +92,13 @@ T18 is done while the playtest runs. T17 only if there is time: the app publishe
   or recorded. *Not met.* The app went live on the evening of 11 December and no other player came: season 3 holds
   one duel, fought between two of Alessio's crystals on 11 December and published in time.
 
-## Submission (Alessio, 13–14 December)
+## Closing (Alessio)
 
-- [ ] Record the 3-minute video once the third season has closed, so that it can show a close. It must show a
-  real person: AI-generated video or voice is not accepted.
-- [ ] Publish the X post introducing the project.
-- [ ] Submit the form before 14 December at 23:59 AoE.
+- [ ] Record the 3-minute video once T15 is live, closing the third season from the app ([`VIDEO.md`](VIDEO.md)).
+  It shows a real person: Zama's Developer Program did not accept AI-generated video or voice. With an X post, it is
+  what a later season of the program would ask for.
 
 ## After Season 0
 
-See `SEASON0.md` §7: the staking Monolith, crossing to a successor contract, the ranking fix, an audit and a legal
-review.
+Not planned. See `SEASON0.md` §7: the staking Monolith, crossing to a successor contract, the ranking fix, an audit
+and a legal review.

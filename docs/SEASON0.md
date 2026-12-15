@@ -618,7 +618,7 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
   - Nothing in the Arena decrypts a player's secret or asks for a permit. A crystal shows its element there only if the
     account has decrypted it in this session (`secrets.tsx`), on the page of its crystals; every other is sealed. The
     choice of a crystal names what the player has decrypted of it, since the crystal is the move.
-  - The results of other players' duels are not listed: that feed waits until after the submission (TASKS.md, M2).
+  - The results of other players' duels are not listed: Season 0 leaves that feed out (TASKS.md, T14).
 - **Publishing.** For a pending duel, the app reads the outcome's handle from `duelOf`, fetches its public decryption
   and the KMS proof through the SDK (`decryptPublicValues`, asked again while the relayer says it is not ready), and
   calls `publish`. Any visitor with a wallet can do it, with no permit and no signature but the transaction's.

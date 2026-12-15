@@ -1,7 +1,8 @@
 # The 3-minute video
 
-> The outline of the video for the submission (`TASKS.md`, Submission). It must show a real person: Alessio on
-> camera, in his own voice. AI-generated video or voice is not accepted.
+> The outline of the video that presents Season 0 (`TASKS.md`, Closing), for Alessio's portfolio and for a later
+> season of Zama's Developer Program. It shows a real person, Alessio on camera and in his own voice: the program did
+> not accept AI-generated video or voice.
 
 Recorded on [atlantysm.vercel.app](https://atlantysm.vercel.app), on Sepolia, with two MetaMask accounts: A owns
 crystal 1 and B owns crystal 2. The app speaks Italian, so the voice says in English what each click does.
