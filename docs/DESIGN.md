@@ -76,7 +76,10 @@ white and on its tint).
 - **Buttons are pills.** The main action is filled with the line's ink, and a card has at most one. Other actions are
   `.secondary`: white, drawn with the line. A button waiting on the wallet or the chain is disabled, and its label says
   what it waits for.
-- **Figures** (`.stats`, `.stat`): a small label, the value large in Manrope, a note under it.
+- **Figures** (`.stats`, `.stat`, `<Stat />`): a small label, the value large in Manrope, a note under it. A unit
+  beside a number is set small (`<Figure />`: "0,02 ETH", "2 g 4 h"), so that a countdown fits a figure's card. A page
+  arranges its figures in a grid of its own: the Monolith's two by two, the Classifica's three in a row, one under the
+  other on a phone.
 - **A page's opening** (`.page-intro`): the place as a label, the page's title, and a lead that says what the page is
   for. The home view has the Monolith instead.
 - **A card's controls** (`.actions`): the main action first, then the others; what they have to say (waiting, an error,
@@ -157,6 +160,28 @@ so every other player's crystal is the dodecahedron. Its note says whose it is a
   13 dicembre (CET)" (`formatMoment`). A deadline is rounded down and a start up, so that the words are never too late
   or too early. Durations come from Garden in the largest unit that says them exactly: "24 ore", "1 ora".
 
+### In the Classifica
+
+The Classifica (T15) opens on the season in progress, said in three figures: its number, the countdown to its end and
+the countdown to the deadline for its results, each over its moment (`<SeasonClock />`). Under them, the season's card
+beside the player's own crystals; then the seasons to close, and the past ones, each list on its cards.
+
+- **A countdown** (`<Countdown />`) is a figure with its two largest units, "2 g 4 h" or "23 h 57 min", and "< 1 min" at
+  the end; a screen reader gets the words, "tra 2 giorni, 4 ore e 13 minuti". It is counted by the chain's time, to the
+  minute and rounded down (`formatRemaining`), and moves when the page reads that time again: nothing ticks.
+- **A season** (`<SeasonCard />`) is a card: where it stands as the label (*In corso*, *Finita*, *Da chiudere*,
+  *Chiusa*), its number, and its top three.
+- **The top three** (`<Podium />`) are numbered I, II and III in Marcellus, like the places of the home view. Each is a
+  `<CrystalChip />` whose note says the wins that count, after *tuo* for a crystal of the viewer's: "tuo · 1
+  vittoria". A place nobody took reads *nessun cristallo*; a season no result counts for says so in a sentence, in the
+  podium's place.
+- **Closing.** A season whose results still count says until when, under a hairline, with the time left and the way to
+  the Arena. One with a final ranking offers *Chiudi la stagione* there: the card's main action when the close pays a
+  top three, a white pill when the season has none. When the card leaves for the past seasons with the button the
+  player pressed, the focus goes to that list's title, and the notice says what the close did.
+- **The player's crystals** are a card of their own, *I tuoi cristalli*: each as a chip whose note is its score in the
+  season, and its place when it holds one: "1 vittoria, 0 sconfitte · primo in classifica".
+
 ## 6. The Monolith
 
 The octahedron, the solid the *Timaeus* gives to air, stretched upright and turned a little, so that it reads as a
@@ -165,6 +190,8 @@ with small triangles, under the arch of the garden. A dotted orbit with three sp
 crystals leave in it (RULES.md §1).
 
 - `<Monolith label="…" />` is the home view's art. `<MonolithSign />` is the crystal alone, beside the wordmark.
+- Under the Monolith's words stand its four figures, the state of the world (`<World />`, T15): the live crystals,
+  the charges held, the season in progress and the countdown to its end.
 - `public/favicon.svg` is the same crystal, with the tokens' colours written out, since a favicon sees no CSS.
 
 ## 7. States and motion
@@ -194,15 +221,17 @@ crystals leave in it (RULES.md §1).
 | `packages/app/src/styles/tokens.css` | Every colour, size, space, radius, shadow and duration. |
 | `packages/app/src/styles/fonts.css` | The two faces. |
 | `packages/app/src/styles/base.css` | The page, text, cards, buttons, focus and states every page shares. |
-| `packages/app/src/components/` | `Crystal`, `ElementTag`, `Monolith`, `Header`, `Footer`, `Forge`, `CrystalCard`, `Notices`, and the Arena's `CrystalChip`, `OpenLobby`, `LobbyCard` and `DuelCard`, each with its stylesheet. |
+| `packages/app/src/components/` | `Crystal`, `ElementTag`, `Monolith`, `Header`, `Footer`, `Forge`, `CrystalCard`, `Notices`, the Arena's `CrystalChip`, `OpenLobby`, `LobbyCard` and `DuelCard`, and the Classifica's `SeasonCard` and `Podium`, each with its stylesheet; `Stat` (figures, countdowns and moments), `World` (the Monolith's figures) and `Unread` (what a page could not read). |
 | `packages/app/src/pages/Home.tsx` | The home view, which shows all of the above. |
 | `packages/app/src/pages/Crystals.tsx` | The player's crystals: La Forgia and the Santuario (T12, T13). |
 | `packages/app/src/pages/Arena.tsx` | L'Arena: lobbies, the player's duels and the results waiting to be published (T14). |
+| `packages/app/src/pages/Ranking.tsx` | Classifica: the season in progress, the seasons to close and the past ones (T15). |
 
 ## 10. Reference images
 
-The home view at 390px, and the tokens and components on one sheet, as of T11. Later tasks fill the home with the
-state of the world (T15); these images keep the direction they started from.
+The home view at 390px, and the tokens and components on one sheet, as of T11. T15 has since filled the home with the
+state of the world, four figures under the Monolith's words; these images, and the one that opens this document, keep
+the direction they started from.
 
 <p>
   <img src="assets/design/home-mobile.png" alt="The home view on a phone" width="300">

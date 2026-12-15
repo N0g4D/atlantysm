@@ -207,6 +207,21 @@ code,
   line-height: var(--leading-snug);
 }
 
+/* A figure with units, such as a countdown: the numbers at the value's size, on one line (Stat.tsx). */
+.stat__value > .stat__figure {
+  font-size: inherit;
+  letter-spacing: inherit;
+  line-height: inherit;
+  white-space: nowrap;
+}
+
+/* Each unit small beside its number, so that "23 h 57 min" fits a figure's card. */
+.stat__unit {
+  font-size: 0.5em;
+  font-weight: var(--weight-bold);
+  letter-spacing: 0.02em;
+}
+
 .stat__note {
   font-size: var(--text-sm);
   color: var(--color-ink-soft);

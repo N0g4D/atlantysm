@@ -1,6 +1,6 @@
 import { Link, PATHS } from "../router";
 
-/** A path the app has no page for, such as a place of the garden that a later task builds. */
+/** A path the app has no page for. */
 export function NotFound() {
   return (
     <section className="page page-intro" aria-labelledby="non-trovata">

@@ -52,8 +52,18 @@
   font-size: var(--text-4xl);
 }
 
+/* The Monolith's four figures: one under the other on a phone, two by two from a small tablet up. */
 .hero .stats {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-self: stretch;
   margin-top: var(--space-2);
+}
+
+@media (min-width: 30rem) {
+  .hero .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (min-width: 52rem) {

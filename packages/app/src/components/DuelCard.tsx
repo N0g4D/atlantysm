@@ -9,7 +9,6 @@ import { describeError, formatCount, formatMoment, fragment, isoOf, revertName }
 import { gardenAbi } from "../garden/abi";
 import { writeProblem } from "../garden/errors";
 import {
-  countsUntil,
   gardenKeys,
   readDuel,
   useArenaUpdates,
@@ -18,6 +17,7 @@ import {
   type DuelState,
   type GardenParams,
 } from "../garden/reads";
+import { countsUntil } from "../garden/seasons";
 import { sendToGarden, type WriteStep } from "../garden/write";
 import { decryptWhenReady, publicGrantNotSeen, RELAYER_TIMEOUT } from "../secrets";
 import { CrystalChip } from "./CrystalChip";

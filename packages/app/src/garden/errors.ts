@@ -3,8 +3,8 @@ import { describeError, fragment, isRejection, revertName } from "../format";
 
 /**
  * What Garden's refusals mean for a player, in Italian. Every one of them reads public data only (SEASON0.md §2.3,
- * rule 2), so saying why a call failed reveals nothing. An error a page cannot meet, such as a season's, falls back to
- * its name, and a page may say one in its own words where the same error means something else there (`writeProblem`).
+ * rule 2), so saying why a call failed reveals nothing. An error no page can meet falls back to its name, and a page
+ * may say one in its own words where the same error means something else there (`writeProblem`).
  */
 const REFUSALS: Record<string, string> = {
   WrongCharge: "La carica pagata non è quella del Garden.",
@@ -21,6 +21,9 @@ const REFUSALS: Record<string, string> = {
   TooEarlyToCancel: "È presto per annullare la sfida: il tempo di attesa non è ancora passato.",
   UnknownDuel: "Questo duello non esiste.",
   AlreadyPublished: "Il risultato di questo duello è già stato pubblicato.",
+  UnknownSeason: "Questa stagione non esiste.",
+  TooEarlyToClose: "È presto per chiudere la stagione: i risultati dei suoi duelli contano ancora.",
+  AlreadyClosed: "La stagione è già stata chiusa.",
 };
 
 /**

@@ -13,7 +13,8 @@ export type GardenCall =
   | { functionName: "openLobby"; args: readonly [bigint, bigint]; value?: undefined }
   | { functionName: "cancelLobby"; args: readonly [bigint]; value?: undefined }
   | { functionName: "joinLobby"; args: readonly [bigint, bigint]; value?: undefined }
-  | { functionName: "publish"; args: readonly [bigint, boolean, Hex]; value?: undefined };
+  | { functionName: "publish"; args: readonly [bigint, boolean, Hex]; value?: undefined }
+  | { functionName: "closeSeason"; args: readonly [bigint]; value?: undefined };
 
 /**
  * Where a write stands, for the words of its pending state (SEASON0.md §4: waiting is a state): Garden checking the
@@ -109,6 +110,11 @@ async function simulateAndSend(
     }
     case "publish": {
       const { request } = await simulateContract(config, { ...target, functionName: "publish", args: call.args });
+      confirming();
+      return writeContract(config, request);
+    }
+    case "closeSeason": {
+      const { request } = await simulateContract(config, { ...target, functionName: "closeSeason", args: call.args });
       confirming();
       return writeContract(config, request);
     }

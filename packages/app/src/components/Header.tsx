@@ -5,13 +5,13 @@ import { Wallet } from "./Wallet";
 import "./Header.css";
 
 /**
- * The places a player can go, in the order of the home view's colonnade. A place joins the list when its page exists:
- * La Forgia and the Santuario share the page of the player's crystals (T12, T13), then L'Arena (T14); the Classifica
- * comes with T15.
+ * The places a player can go, in the order of the home view's colonnade: La Forgia and the Santuario share the page of
+ * the player's crystals (T12, T13), then L'Arena (T14) and Classifica (T15).
  */
 const NAV: readonly { to: Path; label: string }[] = [
   { to: PATHS.crystals, label: "I tuoi cristalli" },
   { to: PATHS.arena, label: "L'Arena" },
+  { to: PATHS.ranking, label: "Classifica" },
 ];
 
 /** The garden's header: the wordmark, the places, the season's world, and the wallet. */

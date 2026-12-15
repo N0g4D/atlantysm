@@ -1,17 +1,18 @@
 import { Crystal } from "../components/Crystal";
 import { ElementTag } from "../components/ElementTag";
 import { Monolith } from "../components/Monolith";
-import { Season } from "../components/Season";
+import { World } from "../components/World";
 import { ELEMENTS, ELEMENT_NAMES, beatenBy, beats } from "../elements";
 import { Link, PATHS, type Path } from "../router";
 import "./Home.css";
 
 /**
  * The home view: the Monolith (SEASON0.md §4). It introduces the garden, its three elements and its four places,
- * in the words of RULES.md, and shows the season in progress. T15 fills it with the rest of the world's state.
+ * in the words of RULES.md, and shows the state of the world: the live crystals, the charges held, the season in
+ * progress and the countdown to its end (`World`, T15).
  *
- * Each of the four places becomes a link when its page exists: La Forgia and the Santuario lead to the player's
- * crystals (T12, T13), L'Arena to its page (T14); the Classifica follows with T15.
+ * Each of the four places leads to its page: La Forgia and the Santuario to the player's crystals (T12, T13), L'Arena
+ * and Classifica to their own (T14, T15).
  */
 export function Home() {
   return (
@@ -32,9 +33,7 @@ export function Home() {
               Il giardino tiene il punteggio; il livello e il MANA di un cristallo li legge solo chi lo possiede,
               l'elemento anche chi lo ha posseduto.
             </p>
-            <dl className="stats">
-              <Season />
-            </dl>
+            <World />
           </div>
           <div className="hero__art">
             <Monolith label="Il Monolito: un grande cristallo sospeso sopra il suo piedistallo, sotto l'arco del giardino." />
@@ -129,6 +128,7 @@ const PLACES: readonly { name: string; text: string; to?: Path }[] = [
   },
   {
     name: "Classifica",
+    to: PATHS.ranking,
     text: "Le vittorie nell'Arena fanno la classifica della stagione. Alla chiusura, i primi tre si dividono il centro.",
   },
 ];

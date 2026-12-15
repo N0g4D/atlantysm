@@ -6,6 +6,7 @@ import { DuelCard, type ResultRead } from "../components/DuelCard";
 import { LobbyCard } from "../components/LobbyCard";
 import { Notices, useNotices } from "../components/Notices";
 import { OpenLobby } from "../components/OpenLobby";
+import { Unread, type Problem } from "../components/Unread";
 import { connectProblem, useConnectWallet } from "../components/Wallet";
 import { gardenAddress, gardenProblem } from "../env";
 import { counted, describeError, formatCount, formatDuration, fragment, revertName } from "../format";
@@ -26,7 +27,7 @@ import "./Arena.css";
 /**
  * L'Arena (T14, RULES.md §7): the open lobbies, opening one, cancelling it after its timeout, joining another player's,
  * the player's duels, and publishing the results that wait for it. The results of other players' duels are not listed:
- * that feed waits until after the submission (TASKS.md, M2).
+ * Season 0 leaves that feed out (TASKS.md, M2).
  *
  * Lobbies and duels are public, so a visitor without a wallet sees them, and every duel waiting for its result. A
  * player's own crystals show their element only once decrypted on the page of the player's crystals: nothing here
@@ -123,7 +124,7 @@ function ArenaBody({ player, connected }: { player: Address | undefined; connect
 
   // What could not be read, said once at the top with one way to read it again: without Garden's parameters there are
   // no stake bounds, deadlines or cancel times; without the chain's time no deadline can be called past.
-  const unread: { what: string; error: Error | null; retry: () => Promise<unknown> }[] = [
+  const unread: Problem[] = [
     params.isError ? { what: "i parametri del Garden", error: params.error, retry: params.refetch } : undefined,
     time.isError && time.data === undefined
       ? { what: "l'ora della catena", error: time.error, retry: time.refetch }
@@ -173,21 +174,7 @@ function ArenaBody({ player, connected }: { player: Address | undefined; connect
     <div className="page arena-layout">
       <div className="arena-top">
         <Notices notices={notices.list} onDismiss={notices.dismiss} />
-        {unread.length > 0 && (
-          <div className="actions arena-top__problem">
-            <p role="alert">
-              Lettura non riuscita: {unread.map((problem) => problem.what).join(", ")} (
-              {fragment(describeError(unread[0]!.error ?? new Error("errore sconosciuto")))}).
-            </p>
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => unread.forEach((problem) => void problem.retry())}
-            >
-              Riprova
-            </button>
-          </div>
-        )}
+        <Unread problems={unread} className="arena-top__problem" />
         {player ? (
           <OpenLobby
             player={player}

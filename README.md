@@ -91,6 +91,8 @@ The app speaks Italian:
 | L'Arena → Apri la sfida | Opens a lobby |
 | Entra nella sfida → Combatti | Joins a lobby and fights |
 | Pubblica il risultato | Publishes a duel's result |
+| Classifica | Shows the season in progress: its countdown, its top three and the score of your crystals |
+| Classifica → Chiudi la stagione | Closes a season that ended at least an hour ago, which pays its centre to the top three |
 | Frantuma | Shatters the crystal and returns its charge |
 
 A new crystal can cover the smallest stake after 2 hours 24 minutes, and rise to level 2 after 12 hours. To try a
@@ -164,8 +166,8 @@ They need Node 24, pnpm 9 and Foundry 1.7.1.
 pnpm install
 pnpm --filter garden build
 pnpm --filter garden test   # 161 Foundry tests, then the round on a local node, played three ways
-pnpm --filter app test      # types, the committed ABI, and the pages vercel.json serves
-pnpm --filter app e2e       # 80 checks of the app in headless Chrome, two players duelling on a local node
+pnpm --filter app test      # types, the committed ABI, the pages vercel.json serves, and the season arithmetic
+pnpm --filter app e2e       # 118 checks of the app in headless Chrome: two players duel and close a season on a local node
 ```
 
 CI runs them all on every pull request and every push to `main`. The Foundry suites follow the rules section by

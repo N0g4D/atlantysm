@@ -5,6 +5,7 @@ import { Arena } from "./pages/Arena";
 import { Crystals } from "./pages/Crystals";
 import { Home } from "./pages/Home";
 import { NotFound } from "./pages/NotFound";
+import { Ranking } from "./pages/Ranking";
 import { PATHS, usePath } from "./router";
 
 /** The title of each page, for the browser's tab and history. */
@@ -12,6 +13,7 @@ const TITLES: Record<string, string> = {
   [PATHS.home]: "Atlantysm",
   [PATHS.crystals]: "I tuoi cristalli · Atlantysm",
   [PATHS.arena]: "L'Arena · Atlantysm",
+  [PATHS.ranking]: "Classifica · Atlantysm",
 };
 
 /** The page at each path. */
@@ -19,6 +21,7 @@ const PAGES: Record<string, () => JSX.Element> = {
   [PATHS.home]: Home,
   [PATHS.crystals]: Crystals,
   [PATHS.arena]: Arena,
+  [PATHS.ranking]: Ranking,
 };
 
 /** The garden: its header, the page in view, and its footer. */
