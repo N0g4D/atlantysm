@@ -52,7 +52,16 @@
   font-size: var(--text-4xl);
 }
 
+/*
+ * The Monolith's four figures: two by two where each has room for a countdown on one line ("23 h 57 min"), one under
+ * the other where it has not, on a phone and beside the Monolith on a narrow desktop. A column is never narrower than
+ * 14.5rem nor than half the row, so there are two columns at most, by the room the figures have and not by the
+ * viewport's width.
+ */
 .hero .stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(max(14.5rem, 50% - var(--space-3)), 1fr));
+  justify-self: stretch;
   margin-top: var(--space-2);
 }
 

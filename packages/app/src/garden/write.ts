@@ -13,13 +13,26 @@ export type GardenCall =
   | { functionName: "openLobby"; args: readonly [bigint, bigint]; value?: undefined }
   | { functionName: "cancelLobby"; args: readonly [bigint]; value?: undefined }
   | { functionName: "joinLobby"; args: readonly [bigint, bigint]; value?: undefined }
-  | { functionName: "publish"; args: readonly [bigint, boolean, Hex]; value?: undefined };
+  | { functionName: "publish"; args: readonly [bigint, boolean, Hex]; value?: undefined }
+  | { functionName: "closeSeason"; args: readonly [bigint]; value?: undefined };
 
 /**
  * Where a write stands, for the words of its pending state (SEASON0.md §4: waiting is a state): Garden checking the
  * call, the wallet asking the player, the chain mining it.
  */
 export type WriteStep = "checking" | "confirming" | "mining";
+
+/**
+ * A transaction that was mined and reverted: Garden accepted the simulation and refused the call itself, so something
+ * changed in between. The receipt carries no reason, but it says at which block, and a page can read there what
+ * changed: a season that someone else closed first, for one.
+ */
+export class RevertedOnChainError extends Error {
+  override name = "RevertedOnChainError";
+  constructor(readonly receipt: TransactionReceipt) {
+    super(`la transazione ${receipt.transactionHash} è fallita sulla catena`);
+  }
+}
 
 /**
  * Sends one call to Garden, and resolves with its receipt once it is mined and succeeded.
@@ -65,7 +78,7 @@ export async function sendToGarden(
   if (replaced !== undefined && replaced !== "repriced") {
     throw new Error("la transazione è stata annullata o sostituita nel wallet");
   }
-  if (receipt.status !== "success") throw new Error(`la transazione ${receipt.transactionHash} è fallita sulla catena`);
+  if (receipt.status !== "success") throw new RevertedOnChainError(receipt);
   return receipt;
 }
 
@@ -109,6 +122,11 @@ async function simulateAndSend(
     }
     case "publish": {
       const { request } = await simulateContract(config, { ...target, functionName: "publish", args: call.args });
+      confirming();
+      return writeContract(config, request);
+    }
+    case "closeSeason": {
+      const { request } = await simulateContract(config, { ...target, functionName: "closeSeason", args: call.args });
       confirming();
       return writeContract(config, request);
     }

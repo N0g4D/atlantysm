@@ -1,0 +1,22 @@
+/* A season: where it stands and its number, its top three, then until when its results count or the way to close it. */
+.season-card {
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+}
+
+.season-card__header {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.season-card__close {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-hairline);
+}
+
+.season-card__close p {
+  font-size: var(--text-sm);
+}

@@ -106,3 +106,27 @@ export function formatDuration(seconds: bigint): string {
   if (seconds >= 60n && seconds % 60n === 0n) return counted(seconds / 60n, "minuto", "minuti");
   return counted(seconds, "secondo", "secondi");
 }
+
+/**
+ * How long is left until a moment of the chain, for a countdown: in words, as a sentence says it after "tra" ("2
+ * giorni, 4 ore e 13 minuti"), and as a figure with its two largest units ("2 g 4 h"). The seconds are dropped, never
+ * rounded up, and under a minute it says so: the chain's time is its latest block's as the page last read it, some
+ * seconds old, so no page knows the second, and the rounding must not add to what the page is behind by.
+ */
+export function formatRemaining(seconds: bigint): { words: string; figure: string } {
+  const minutes = seconds / 60n;
+  if (minutes <= 0n) return { words: "meno di un minuto", figure: "< 1 min" };
+  const days = minutes / 1_440n;
+  const hours = (minutes % 1_440n) / 60n;
+  const rest = minutes % 60n;
+  const parts = [
+    days > 0n ? counted(days, "giorno", "giorni") : "",
+    hours > 0n ? counted(hours, "ora", "ore") : "",
+    rest > 0n ? counted(rest, "minuto", "minuti") : "",
+  ].filter((part) => part !== "");
+  const last = parts.pop() ?? "";
+  return {
+    words: parts.length > 0 ? `${parts.join(", ")} e ${last}` : last,
+    figure: days > 0n ? `${days} g ${hours} h` : hours > 0n ? `${hours} h ${rest} min` : `${rest} min`,
+  };
+}

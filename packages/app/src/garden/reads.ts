@@ -1,4 +1,5 @@
 import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import type { Address, Hex } from "viem";
 import { getContractEvents } from "viem/actions";
 import { useConfig, type Config } from "wagmi";
@@ -7,6 +8,7 @@ import { appChain, local } from "../chain";
 import { gardenAddress } from "../env";
 import { revertName } from "../format";
 import { gardenAbi } from "./abi";
+import { seasonStart, type SeasonParams } from "./seasons";
 
 /**
  * Garden's public state, read through the app's own endpoint with the views of SEASON0.md §2.4. There is no indexer
@@ -24,13 +26,24 @@ export const gardenKeys = {
   duels: [...scope, "duels"] as const,
   results: (duelIds: readonly bigint[]) => [...scope, "results", duelIds.join(",")] as const,
   time: [...scope, "time"] as const,
+  world: [...scope, "world"] as const,
+  /**
+   * Everything read about the seasons, the rankings and the scores alike: one floor covers them all (`readFromBlock`),
+   * and one invalidation reads them all again.
+   */
+  seasons: [...scope, "seasons"] as const,
+  /** Every season's ranking: one list, whichever season is in progress (`useSeasons`). */
+  rankings: [...scope, "seasons", "rankings"] as const,
+  scores: (season: bigint, tokenIds: readonly bigint[]) =>
+    [...scope, "seasons", "scores", season.toString(), tokenIds.join(",")] as const,
 };
 
 /**
  * The parameters a page states, read from Garden rather than written in the copy (DESIGN.md §8): another deployment
- * may change them. They are immutable, so they are read once. Times are in seconds, as Garden counts them.
+ * may change them. They are immutable, so they are read once. Times are in seconds, as Garden counts them; the three
+ * its calendar is made of are `SeasonParams` (seasons.ts).
  */
-export interface GardenParams {
+export interface GardenParams extends SeasonParams {
   charge: bigint;
   manaPerDay: bigint;
   levelCost: bigint;
@@ -40,11 +53,8 @@ export interface GardenParams {
   maxStake: bigint;
   /** How long after opening a lobby nobody joined its creator can cancel it. */
   lobbyTimeout: bigint;
-  /** When season 1 started: Garden's deployment. */
-  genesis: bigint;
-  seasonLength: bigint;
-  /** How long after a season ends a result still counts for it (RULES.md §8). */
-  seasonCloseDelay: bigint;
+  /** The percent of a closed season's centre that its first, second and third crystals take (RULES.md §8). */
+  prizeShares: readonly [first: number, second: number, third: number];
 }
 
 export function useGardenParams() {
@@ -67,6 +77,9 @@ export function useGardenParams() {
         genesis,
         seasonLength,
         seasonCloseDelay,
+        firstShare,
+        secondShare,
+        thirdShare,
       ] = await readContracts(config, {
         allowFailure: false,
         contracts: [
@@ -80,6 +93,9 @@ export function useGardenParams() {
           { ...garden, functionName: "GENESIS" },
           { ...garden, functionName: "SEASON_LENGTH" },
           { ...garden, functionName: "SEASON_CLOSE_DELAY" },
+          { ...garden, functionName: "FIRST_SHARE" },
+          { ...garden, functionName: "SECOND_SHARE" },
+          { ...garden, functionName: "THIRD_SHARE" },
         ],
       });
       return {
@@ -93,31 +109,22 @@ export function useGardenParams() {
         genesis,
         seasonLength,
         seasonCloseDelay,
+        prizeShares: [firstShare, secondShare, thirdShare],
       };
     },
   });
 }
 
-/** When a season starts, in seconds: season 1 at Garden's deployment, each one `seasonLength` after the one before. */
-export function seasonStart(params: GardenParams, season: bigint): bigint {
-  return params.genesis + (season - 1n) * params.seasonLength;
-}
-
-/**
- * The moment a duel's result stops counting for its season (RULES.md §8): `SEASON_CLOSE_DELAY` after the season ends.
- * Garden counts a result published while `block.timestamp` is before it (`_closable`), so it is the first second that
- * no longer counts.
- */
-export function countsUntil(params: GardenParams, season: bigint): bigint {
-  return params.genesis + season * params.seasonLength + params.seasonCloseDelay;
-}
-
 /**
  * The chain's time: the timestamp of the latest block, read every 20 seconds. Garden judges every deadline by its
  * blocks' time, not by the player's clock, which may be off, and which a local node moved through time does not follow.
+ *
+ * It never steps back. The endpoint's nodes may be a block or two apart (below), and an answer from one behind the
+ * last would turn a season back, or take a close away, until the next read: the latest time seen stands.
  */
 export function useChainTime() {
   const config = useConfig();
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: gardenKeys.time,
     enabled: gardenAddress !== undefined,
@@ -125,7 +132,8 @@ export function useChainTime() {
     retry,
     queryFn: async (): Promise<bigint> => {
       const block = await getBlock(config, { chainId: appChain.id });
-      return block.timestamp;
+      const seen = queryClient.getQueryData<bigint>(gardenKeys.time);
+      return seen !== undefined && seen > block.timestamp ? seen : block.timestamp;
     },
   });
 }
@@ -166,6 +174,10 @@ class BehindError extends Error {
  * The block to read `queryKey` at: undefined for the latest, when the query has no floor; otherwise the endpoint's
  * head, once it has reached the floor. A node behind that head answers the read with an error, and the query asks
  * again (`retry`, below).
+ *
+ * A read of several values must be given that block beside its calls: `readContracts` passes the `blockNumber` of its
+ * own parameters to the multicall, or to each call where the chain has no Multicall3, and ignores one written inside a
+ * call. Left inside, the read would go to the latest block of whichever node answers, floor or not.
  */
 async function readBlock(config: Config, queryKey: readonly unknown[]): Promise<bigint | undefined> {
   const floor = floors.get(floorKey(queryKey));
@@ -264,12 +276,16 @@ export function useCrystal(tokenId: bigint) {
 
 /**
  * Writes what a receipt says into the list of the player's crystals: a crystal forged joins it, a crystal shattered
- * leaves it. Every later read of the list, and of a forged crystal, comes from the receipt's block or after it.
+ * leaves it. Every later read of the list, of a forged crystal and of the Monolith's figures, which count the live
+ * crystals, comes from the receipt's block or after it.
  */
 export function useListUpdates() {
   const queryClient = useQueryClient();
-  const set = async (owner: Address, change: (ids: bigint[]) => bigint[]) => {
+  const set = async (owner: Address, block: bigint, change: (ids: bigint[]) => bigint[]) => {
     const queryKey = gardenKeys.crystals(owner);
+    readFromBlock(queryKey, block);
+    readFromBlock(gardenKeys.world, block);
+    void queryClient.invalidateQueries({ queryKey: gardenKeys.world, exact: true });
     // A read of the list already under way would land after this write, with the list as it was before the receipt.
     await queryClient.cancelQueries({ queryKey, exact: true });
     queryClient.setQueryData<bigint[]>(queryKey, (ids) => (ids ? change(ids) : ids));
@@ -279,16 +295,14 @@ export function useListUpdates() {
   };
   return {
     forged: (owner: Address, tokenId: bigint, block: bigint) => {
-      readFromBlock(gardenKeys.crystals(owner), block);
       readFromBlock(gardenKeys.crystal(tokenId), block);
-      return set(owner, (ids) =>
+      return set(owner, block, (ids) =>
         ids.includes(tokenId) ? ids : [...ids, tokenId].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
       );
     },
     shattered: (owner: Address, tokenId: bigint, block: bigint) => {
-      readFromBlock(gardenKeys.crystals(owner), block);
       queryClient.removeQueries({ queryKey: gardenKeys.crystal(tokenId), exact: true });
-      return set(owner, (ids) => ids.filter((id) => id !== tokenId));
+      return set(owner, block, (ids) => ids.filter((id) => id !== tokenId));
     },
   };
 }
@@ -355,12 +369,13 @@ export function useOpenLobbies() {
     retry,
     queryFn: async (): Promise<OpenLobby[]> => {
       const blockNumber = await readBlock(config, gardenKeys.lobbies);
-      const garden = { address: gardenAddress!, abi: gardenAbi, chainId: appChain.id, blockNumber } as const;
+      const garden = { address: gardenAddress!, abi: gardenAbi, chainId: appChain.id } as const;
       const ids: bigint[] = [];
       let cursor = 0n;
       do {
         const [page, next] = await readContract(config, {
           ...garden,
+          blockNumber,
           functionName: "openLobbies",
           args: [cursor, PAGE],
         });
@@ -371,19 +386,26 @@ export function useOpenLobbies() {
 
       const lobbies = await readContracts(config, {
         allowFailure: false,
+        blockNumber,
         contracts: ids.map((id) => ({ ...garden, functionName: "lobbyOf", args: [id] }) as const),
       });
       const open = ids
         .map((id, index) => ({ id, lobby: lobbies[index]! }))
         .filter(({ lobby }) => lobby.status === OPEN);
-      // A crystal that has left its lobby since may have been shattered too: its read fails, and the lobby is left out.
+      // A crystal that has left its lobby since may have been shattered too: Garden answers that it does not exist, and
+      // the lobby is left out. Any other failure, such as a node that does not have the block yet, fails the whole read,
+      // which is made again (`retry`): taken for an answer, it would leave the list shorter than it is.
       const crystals = await readContracts(config, {
         allowFailure: true,
+        blockNumber,
         contracts: open.map(({ lobby }) => ({ ...garden, functionName: "crystalOf", args: [lobby.crystal] }) as const),
       });
       return open.flatMap(({ id, lobby }, index) => {
         const read = crystals[index];
-        if (read?.status !== "success") return [];
+        if (read?.status !== "success") {
+          if (read && revertName(read.error) === "ERC721NonexistentToken") return [];
+          throw read?.error ?? new Error(`il cristallo n. ${lobby.crystal} non si è potuto leggere`);
+        }
         const crystal = read.result;
         return [
           {
@@ -429,12 +451,13 @@ export function useDuels() {
     retry,
     queryFn: async (): Promise<DuelState[]> => {
       const blockNumber = await readBlock(config, gardenKeys.duels);
-      const garden = { address: gardenAddress!, abi: gardenAbi, chainId: appChain.id, blockNumber } as const;
-      const last = await readContract(config, { ...garden, functionName: "lastDuelId" });
+      const garden = { address: gardenAddress!, abi: gardenAbi, chainId: appChain.id } as const;
+      const last = await readContract(config, { ...garden, blockNumber, functionName: "lastDuelId" });
       const ids = Array.from({ length: Number(last) }, (_, index) => BigInt(index + 1));
       if (ids.length === 0) return [];
       const duels = await readContracts(config, {
         allowFailure: false,
+        blockNumber,
         contracts: ids.map((id) => ({ ...garden, functionName: "duelOf", args: [id] }) as const),
       });
       return ids.flatMap((id, index) => {
@@ -635,9 +658,14 @@ export function useArenaUpdates() {
           duels: (duels) => (duels.some((known) => known.id === duel.id) ? duels : [...duels, duel]),
         },
       ),
-    /** A result published: the duel is settled, its result known from the receipt, and both crystals' records grew. */
+    /**
+     * A result published: the duel is settled, its result known from the receipt, and both crystals' records grew. If
+     * it came in time it counts for its season too, so the rankings and the scores are read from its block on.
+     */
     published: (block: bigint, duelId: bigint, result: DuelResult) => {
       rememberResult(duelId, result);
+      readFromBlock(gardenKeys.seasons, block);
+      void queryClient.invalidateQueries({ queryKey: gardenKeys.seasons });
       return settle(
         block,
         [
@@ -649,5 +677,206 @@ export function useArenaUpdates() {
         },
       );
     },
+  };
+}
+
+// ── The Monolith and the seasons ───────────────────────────────────────────────────────────────────────────────────
+
+/** The Monolith's figures (SEASON0.md §4): the crystals alive now, and how many were ever forged. */
+export interface World {
+  /** `totalSupply`. Garden holds one charge for each. */
+  live: bigint;
+  /** `lastTokenId`: ids start at 1 and are never used again. */
+  forged: bigint;
+}
+
+/** The figures of the home view, read again every minute: they change when anyone forges or shatters a crystal. */
+export function useWorld() {
+  const config = useConfig();
+  return useQuery({
+    queryKey: gardenKeys.world,
+    enabled: gardenAddress !== undefined,
+    refetchInterval: 60_000,
+    retry,
+    queryFn: async (): Promise<World> => {
+      const blockNumber = await readBlock(config, gardenKeys.world);
+      const garden = { address: gardenAddress!, abi: gardenAbi, chainId: appChain.id } as const;
+      const [live, forged] = await readContracts(config, {
+        allowFailure: false,
+        blockNumber,
+        contracts: [
+          { ...garden, functionName: "totalSupply" },
+          { ...garden, functionName: "lastTokenId" },
+        ],
+      });
+      return { live, forged };
+    },
+  });
+}
+
+/** A season's ranking (`rankingOf`, RULES.md §8). */
+export interface SeasonRanking {
+  season: bigint;
+  /**
+   * Its filled places, the first place first, each with the crystal's wins counted in the season: three at most.
+   * Garden fills the places from the first, so none is empty before a filled one. A crystal shattered since keeps its
+   * place.
+   */
+  top: readonly { crystal: bigint; wins: number }[];
+  closed: boolean;
+}
+
+/**
+ * The seasons known to be closed. A season is closed once and for all (`AlreadyClosed`), so whatever said it stands: a
+ * read, a close's receipt, or Garden's refusal of a second close. A later read by a node behind the close would show
+ * the season open again, and offer a close Garden refuses; it is not believed. Public, like every ranking.
+ */
+const closedSeasons = new Set<string>();
+const seasonKey = (season: bigint) => `${scope.join("/")}/${season}`;
+
+/**
+ * The ranking of every season from the first to `current`, the one in progress by the chain's time, read again every
+ * 20 seconds: anyone may publish a result or close a season meanwhile. Season 0 has no indexer (SEASON0.md §4), and
+ * Garden keeps no list of the seasons still to close, so they are found by asking for each: one multicall where the
+ * chain has Multicall3.
+ *
+ * It is one list under one key, whichever season is in progress, so that the rankings read so far stay on the page
+ * when a season turns and when a read fails, and so that what a receipt writes into it is what the page shows. When a
+ * new season begins the list is read again at once; the new season is not in it until then.
+ */
+export function useSeasons(current: bigint | undefined) {
+  const config = useConfig();
+  const queryClient = useQueryClient();
+  // The season in progress when the read is made, not when the page was drawn.
+  const upTo = useRef(current);
+  upTo.current = current;
+  const rankings = useQuery({
+    queryKey: gardenKeys.rankings,
+    enabled: gardenAddress !== undefined && current !== undefined,
+    refetchInterval: 20_000,
+    retry,
+    queryFn: async (): Promise<SeasonRanking[]> => {
+      const last = upTo.current;
+      if (last === undefined) throw new Error("la stagione in corso non è ancora nota");
+      const blockNumber = await readBlock(config, gardenKeys.seasons);
+      const garden = { address: gardenAddress!, abi: gardenAbi, chainId: appChain.id } as const;
+      const seasons = Array.from({ length: Number(last) }, (_, index) => BigInt(index + 1));
+      const read = await readContracts(config, {
+        allowFailure: false,
+        blockNumber,
+        contracts: seasons.map((season) => ({ ...garden, functionName: "rankingOf", args: [season] }) as const),
+      });
+      return seasons.map((season, index) => {
+        const [crystals, wins, closed] = read[index]!;
+        if (closed) closedSeasons.add(seasonKey(season));
+        return {
+          season,
+          top: crystals.flatMap((crystal, place) => (crystal === 0n ? [] : [{ crystal, wins: wins[place] ?? 0 }])),
+          closed: closedSeasons.has(seasonKey(season)),
+        };
+      });
+    },
+  });
+  const listed = rankings.data ? BigInt(rankings.data.length) : undefined;
+  useEffect(() => {
+    if (current !== undefined && listed !== undefined && listed < current) {
+      void queryClient.invalidateQueries({ queryKey: gardenKeys.rankings, exact: true });
+    }
+  }, [current, listed, queryClient]);
+  return rankings;
+}
+
+/**
+ * Whether a season reads closed at `block`: asked when a close was mined there and refused, to tell a season that
+ * someone else closed first from any other refusal. False when the read fails: the page then says only what it knows.
+ */
+export async function readSeasonClosed(config: Config, season: bigint, block: bigint): Promise<boolean> {
+  try {
+    const [, , closed] = await readContract(config, {
+      address: gardenAddress!,
+      abi: gardenAbi,
+      chainId: appChain.id,
+      functionName: "rankingOf",
+      args: [season],
+      blockNumber: block,
+    });
+    return closed;
+  } catch {
+    return false;
+  }
+}
+
+/** A crystal's wins and losses counted in a season (`scoreOf`): public, like its record. */
+export interface SeasonScore {
+  tokenId: bigint;
+  wins: number;
+  losses: number;
+}
+
+/**
+ * The scores of some crystals in one season, read again every 20 seconds, in the order of `tokenIds`. A duel counts in
+ * them once its result is published in time (RULES.md §8), so a duel just fought is not there yet.
+ */
+export function useSeasonScores(season: bigint | undefined, tokenIds: readonly bigint[] | undefined) {
+  const config = useConfig();
+  return useQuery({
+    queryKey: gardenKeys.scores(season ?? 0n, tokenIds ?? []),
+    enabled: gardenAddress !== undefined && season !== undefined && tokenIds !== undefined && tokenIds.length > 0,
+    refetchInterval: 20_000,
+    retry,
+    queryFn: async (): Promise<SeasonScore[]> => {
+      const blockNumber = await readBlock(config, gardenKeys.seasons);
+      const garden = { address: gardenAddress!, abi: gardenAbi, chainId: appChain.id } as const;
+      const scores = await readContracts(config, {
+        allowFailure: false,
+        blockNumber,
+        contracts: tokenIds!.map(
+          (tokenId) => ({ ...garden, functionName: "scoreOf", args: [season!, tokenId] }) as const,
+        ),
+      });
+      return tokenIds!.map((tokenId, index) => ({
+        tokenId,
+        wins: scores[index]!.wins,
+        losses: scores[index]!.losses,
+      }));
+    },
+  });
+}
+
+/**
+ * Writes into the page at once that a season is closed, as `useArenaUpdates` does for the Arena: it is closed for good,
+ * whatever the endpoint answers next. Then the seasons are read again.
+ */
+export function useSeasonUpdates() {
+  const queryClient = useQueryClient();
+  const settle = async (season: bigint): Promise<void> => {
+    closedSeasons.add(seasonKey(season));
+    // A read under way would land after the change below, with the season still open.
+    await queryClient.cancelQueries({ queryKey: gardenKeys.rankings, exact: true });
+    queryClient.setQueryData<SeasonRanking[]>(
+      gardenKeys.rankings,
+      (rankings) =>
+        rankings && rankings.map((ranking) => (ranking.season === season ? { ...ranking, closed: true } : ranking)),
+    );
+    void queryClient.invalidateQueries({ queryKey: gardenKeys.seasons });
+  };
+  return {
+    /**
+     * A close's receipt: the seasons are read from its block on, and so is each crystal of the season's top three
+     * (`paid`), whose MANA has a new handle if the crystal still exists (SEASON0.md §2.2, Close a season).
+     */
+    closed: async (block: bigint, season: bigint, paid: readonly bigint[]): Promise<void> => {
+      readFromBlock(gardenKeys.seasons, block);
+      for (const tokenId of paid) readFromBlock(gardenKeys.crystal(tokenId), block);
+      await settle(season);
+      for (const tokenId of paid) {
+        void queryClient.invalidateQueries({ queryKey: gardenKeys.crystal(tokenId), exact: true });
+      }
+    },
+    /**
+     * Garden refused a close because someone else had closed the season. Its refusal is as good as a receipt, though it
+     * names no block to read from: the season is remembered as closed, so a node behind that close is not believed.
+     */
+    closedElsewhere: (season: bigint): Promise<void> => settle(season),
   };
 }

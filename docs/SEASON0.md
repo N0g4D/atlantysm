@@ -551,8 +551,13 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
 ## 4. Client
 
 - **Pages**, in Italian, each at a path of its own: the player's crystals (`/cristalli`), where La Forgia and the
-  Santuario share one page (T12, T13), L'Arena (`/arena`, T14) and Classifica. The home view is the Monolith: live
-  crystals, charges held, the current season and its countdown.
+  Santuario share one page (T12, T13), L'Arena (`/arena`, T14) and Classifica (`/classifica`, T15). The home view is
+  the Monolith: live crystals, charges held, the current season and its countdown.
+  - **The Monolith's figures** (T15). The live crystals are `totalSupply()`, beside how many were ever forged
+    (`lastTokenId()`), read every minute and from a forge's or a shatter's block on. The charges held are `CHARGE`
+    times the live crystals, which is what Garden holds for them (§2.1), not its balance: ETH that arrived without a
+    call belongs to no crystal. The season and its countdown come from Garden's calendar and the chain's time (below,
+    "The Classifica"). All of it is public, and shown to a visitor without a wallet.
   - The router is the app's own few lines (`src/router.tsx`): a library would make pnpm resolve the frozen MVP's
     packages again (§3, the lockfile). Vite answers every path with the page in development and preview; Vercel answers
     each page's path through a rewrite to `index.html` (below, "On Vercel").
@@ -630,14 +635,61 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
   - A result counts for its season only if published before `SEASON_CLOSE_DELAY` after the season's end (RULES.md §8).
     Next to every pending duel the Arena says until when, rounded down to the minute in the player's time zone, and
     once the chain's time has passed it, that a result published now counts only in the records. The chain's time is
-    its latest block's, read every 20 seconds: Garden judges by it, not by the player's clock. Classifica (T15) shows
-    the deadline next to the season's countdown.
+    its latest block's, read every 20 seconds: Garden judges by it, not by the player's clock. The Classifica shows
+    the same deadline as a countdown, next to the season's.
+- **The Classifica** (T15) shows the season in progress, the seasons that have ended and that nobody has closed, and
+  the seasons already closed. Everything on it is public, so a visitor without a wallet sees it, and as in the Arena
+  nothing there decrypts a secret or asks for a permit: a crystal shows its element only to an account that has
+  decrypted it in this session.
+  - **Garden's calendar** (`src/garden/seasons.ts`). Seasons follow one another from the deployment, so the season in
+    progress, its end, the deadline for its results and the moment it can be closed are arithmetic on `GENESIS`,
+    `SEASON_LENGTH`, `SEASON_CLOSE_DELAY` and the chain's time, with every line drawn where Garden draws it
+    (`currentSeason`, `_closable`): a season turns at its end, and can be closed from the first second its results
+    stop counting. The page takes all of it from the chain's time, read every 20 seconds, so it turns to the next
+    season, and calls a past one closable, when the chain does, without a reload. `scripts/seasons.ts`, in the
+    package's test, checks the arithmetic on fixed values.
+    - The chain's time never steps back on the page: an answer from a node a block behind the last one read would
+      turn a season back, or take a close away, until the next read, so the latest time seen stands.
+  - **The season in progress.** Its number, the countdown to its end and the countdown to the deadline for its
+    results, each with its moment in the player's time zone; its top three with their wins (`rankingOf`); and the
+    wins and losses that count for it of each crystal the player holds (`scoreOf`). A countdown is to the minute and
+    rounded down. It is counted from the chain's time as the page last read it, so it is up to a block and 20 seconds
+    old, and no page knows the second: the rounding at least never adds to that. It moves when the time is read again.
+  - **Ended seasons.** A season whose results still count says until when, and offers nothing: `closeSeason` would
+    revert with `TooEarlyToClose`. From then on its ranking is final and its card offers *Chiudi la stagione* to any
+    connected wallet. A season no result counted for can be closed too: its centre, if it holds anything, passes to
+    the season in progress.
+  - **Closing.** The call is simulated, sent with no gas limit, and awaited, like every write (above). Its receipt is
+    the authority: the season moves to the past ones at once, and the rankings are read from the receipt's block on,
+    as is each crystal of the top three, whose MANA has a new handle if the crystal still exists. The page learns
+    nothing of the centre or the shares, nor which ranked crystals still exist, so it promises a share only to those
+    that do, and says that the rest of the centre passes to the season in progress. A winner's owner reads its share
+    in its crystal's MANA, by decrypting it on the page of its crystals.
+  - **A season someone else closes first** is said so. If their close came before the click, Garden refuses the
+    simulation (`AlreadyClosed`) and nothing is sent. If it was mined between the simulation and the page's own
+    transaction, Garden refuses that one on chain: a receipt carries no reason, so the page reads the season at the
+    receipt's block, and finding it closed says the same. A season is closed once and for all, so whatever said so
+    stands (`closedSeasons`, `reads.ts`): a later read by a node behind the close is not believed, and the card does
+    not come back with its button.
 - **Reads** go through view functions. There is no indexer in Season 0.
   - The Arena reads the open lobbies with `openLobbies` and `lobbyOf`, and every duel with `duelOf`, every 20 seconds,
     and from a receipt's block on after the player's own writes, as the crystals are. A publication also reads both
-    crystals again from its block, since their records changed. Without a floor, `lastDuelId` and the duels may come from
-    nodes a block apart, and a duel the later node has not seen comes back as zeros: a duel with no season is left out
-    until the next read.
+    crystals again from its block, since their records changed, and the rankings and scores, since it may count for
+    its season. Without a floor, `lastDuelId` and the duels may come from nodes a block apart, and a duel the later node
+    has not seen comes back as zeros: a duel with no season is left out until the next read.
+  - The Classifica reads `rankingOf` for every season from the first to the one in progress, every 20 seconds: Garden
+    keeps no list of the seasons still to close, so they are found by asking for each, in one multicall on Sepolia.
+    It is one list, whichever season is in progress: the rankings read so far stay on the page when a season turns
+    and when a read fails, and the new season is read at once. The scores are `scoreOf` for each crystal `crystalsOf`
+    gives the player.
+  - **A read of several values names its block beside its calls.** `readContracts` passes the block number of its own
+    parameters to the multicall, or to each call where the chain has no Multicall3, and ignores one written inside a
+    call. Until T15 the Arena's reads of `lobbyOf`, `duelOf` and the lobbies' crystals carried the block inside each
+    call, so after a receipt they were still asked at `latest`, and a node behind could show a published duel as
+    pending again. The end-to-end test now reads the requests the page sends (§5).
+  - **A read that fails is made again, not taken for an answer.** The crystal of an open lobby that Garden says does
+    not exist has been shattered, and its lobby is left out. Any other failure, such as a node that does not have the
+    block asked for, fails the read of the lobbies, which is tried again while the list stays as it was.
   - The one exception is a published duel's winner, which Garden keeps only in its `DuelPublished` event. The app looks
     for the player's published duels by id with `eth_getLogs`, from the start of the earliest one's season, in ranges of
     10,000 blocks: Sepolia's public endpoint refuses 50,000. The first block is bounded without asking for it, since
@@ -669,7 +721,7 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
     address works. A rewrite matches its path exactly, so `trailingSlash: false` first sends `/arena/` to `/arena`
     (308). Any other path gets `404.html`, a copy of `index.html` that the build writes (`vite.config.ts`), with a 404
     status: the app's own page in Italian rather than Vercel's. `scripts/vercel.ts`, in the package's test, fails while
-    a page of `src/paths.ts` has no rewrite or a rewrite names no page, so Classifica (T15) brings its own.
+    a page of `src/paths.ts` has no rewrite or a rewrite names no page; Classifica (T15) brought its own.
   - **Variables.** `VITE_GARDEN_ADDRESS` is set for Production and Preview, and reaches only deployments built after
     it changes. `VITE_SEPOLIA_RPC_URL` is not set: the app reads the public endpoint of Zama's preset, which it was
     tested against. An endpoint set there must answer `eth_getLogs` over 10,000 blocks, the Arena's ranges, and its
@@ -763,6 +815,29 @@ costs 58,000 HCU, for `GARDEN_ZERO`.
     elements, its season counts it, and the stake moved in the challenger's MANA. A lobby is cancelled only once its
     timeout has passed, and a result published after its deadline counts only in the records. Each deadline shown is
     checked against Garden's parameters.
+  - In the Classifica the season of that duel is followed to its close. In progress: its countdowns for the chain's
+    time, the winner first in its ranking, and the other player's own score and place, with nothing signed. Ended,
+    minutes later: among the seasons to close, with its deadline and no way to close it. Then closable: without a
+    wallet the page shows every ranking and offers only to connect; the third account, which owns nothing, connects,
+    has a first close refused in the wallet, and closes the season with one transaction and no gas limit. The season
+    moves to the past ones, and the winner's owner finds the first place's share of the centre in its crystal's MANA,
+    to the unit: the test counts the centre from the lives of the crystals that paid into it, since nobody can read
+    it. A season without a ranking is closed too. The home's figures are checked against Garden, for a visitor, after
+    a forge without a reload, and at the end: the live crystals, the charges and the ETH it holds, the season and its
+    end.
+  - The chain then turns while the page stays open, a block at a time at the very seconds: a season is in progress
+    in its last second and ended in the next; in the last second its results count, Garden refuses a close mined in
+    that second and the page offers none; in the next the page offers it. A season that someone else closes first is
+    said so both ways: closed before the click, with nothing sent; and beaten into the same block by a rival close at
+    a higher price, with the page's own transaction refused on chain.
+  - What a receipt changed is read from its block on. One node cannot lag behind itself, so the test stands between
+    the page and the node and plays the one behind: after a publication and after a close, the endpoint's head is
+    for a few seconds one block short of the receipt's. Meanwhile the page keeps what the receipt wrote, and every
+    `duelOf` and `rankingOf` it sends, then and after, names a block from the receipt's on, never that head nor the
+    latest. The same way, a lobby whose crystal is read once as by a node that does not have the block stays on the
+    list while the read is made again, and one whose crystal Garden says does not exist is left out.
+  - `scripts/seasons.ts`, in the package's test, checks the season arithmetic and the countdown's words on fixed
+    values, at the very seconds where Garden's `currentSeason` and `_closable` turn.
 - **Mocks are not production.** The test stack computes in cleartext; T09 played a full round on Sepolia (§6).
 
 ## 6. Deployment

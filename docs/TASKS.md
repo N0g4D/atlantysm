@@ -1,8 +1,8 @@
 # Season 0 backlog
 
 > **Season 0 is closing.** It was built for the Zama Developer Program, Mainnet Season 5 (Confidential Gaming),
-> whose submissions closed on 14 December 2026 without one from Atlantysm. What is left is T15 and the video; the
-> rest stays out of Season 0, and the game keeps running on Sepolia.
+> whose submissions closed on 14 December 2026 without one from Atlantysm. What is left is the video; the rest stays
+> out of Season 0, and the game keeps running on Sepolia.
 >
 > The game: [`RULES.md`](RULES.md). The design: [`SEASON0.md`](SEASON0.md). How to work: [`CLAUDE.md`](../CLAUDE.md).
 
@@ -72,8 +72,9 @@ results feed of T14.
 - [x] **T13 · Santuario.** Attuning with *rise* or *hold*, the pending states, and the values refreshed afterwards.
 - [x] **T14 · L'Arena.** Open lobbies; opening, cancelling and joining; my duels; publishing pending results; the
   results feed. Season 0 leaves the feed out; each pending result says until when it counts for its season.
-- [ ] **T15 · Classifica and the Monolith.** The season ranking, its countdown, past seasons, and the close button
-  when a season is due. The home view filled with the state of the world.
+- [x] **T15 · Classifica and the Monolith.** The season ranking, its countdown, past seasons, and the close button
+  when a season is due. The home view filled with the state of the world. The Classifica is `/classifica`: it also
+  shows the score of the player's own crystals, and the deadline for a season's results beside the season's end.
 - [x] **T16 · Vercel.** Configuration for `packages/app`, the COOP and COEP headers checked against the wallets, and
   the Garden address from the environment. Alessio points the Vercel project at the app. Done before T15, so that the
   app goes live with the pages it has; T15 reaches production when it is merged.
