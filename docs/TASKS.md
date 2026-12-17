@@ -1,8 +1,8 @@
 # Season 0 backlog
 
-> **Season 0 is closing.** It was built for the Zama Developer Program, Mainnet Season 5 (Confidential Gaming),
-> whose submissions closed on 14 December 2026 without one from Atlantysm. What is left is the video; the rest stays
-> out of Season 0, and the game keeps running on Sepolia.
+> **Season 0 is closed.** It was built for the Zama Developer Program, Mainnet Season 5 (Confidential Gaming),
+> whose submissions closed on 14 December 2026 without one from Atlantysm. Nothing is left to do: what is unticked
+> below stays out, and the game keeps running on Sepolia.
 >
 > The game: [`RULES.md`](RULES.md). The design: [`SEASON0.md`](SEASON0.md). How to work: [`CLAUDE.md`](../CLAUDE.md).
 
@@ -93,11 +93,10 @@ results feed of T14.
   or recorded. *Not met.* The app went live on the evening of 11 December and no other player came: season 3 holds
   one duel, fought between two of Alessio's crystals on 11 December and published in time.
 
-## Closing (Alessio)
+## Closing
 
-- [ ] Record the 3-minute video once T15 is live, closing the third season from the app ([`VIDEO.md`](VIDEO.md)).
-  It shows a real person: Zama's Developer Program did not accept AI-generated video or voice. With an X post, it is
-  what a later season of the program would ask for.
+Season 0 ended on 17 December 2026 with T15. No video was recorded: only the program asked for one. Its outline
+stays in [`VIDEO.md`](VIDEO.md), for a later season of the program, which would ask for it and for an X post.
 
 ## After Season 0
 
