@@ -23,6 +23,18 @@ export type GardenCall =
 export type WriteStep = "checking" | "confirming" | "mining";
 
 /**
+ * A transaction that was mined and reverted: Garden accepted the simulation and refused the call itself, so something
+ * changed in between. The receipt carries no reason, but it says at which block, and a page can read there what
+ * changed: a season that someone else closed first, for one.
+ */
+export class RevertedOnChainError extends Error {
+  override name = "RevertedOnChainError";
+  constructor(readonly receipt: TransactionReceipt) {
+    super(`la transazione ${receipt.transactionHash} è fallita sulla catena`);
+  }
+}
+
+/**
  * Sends one call to Garden, and resolves with its receipt once it is mined and succeeded.
  *
  * - `checking` is reported before anything is awaited, so that the button that started the call is disabled before a
@@ -66,7 +78,7 @@ export async function sendToGarden(
   if (replaced !== undefined && replaced !== "repriced") {
     throw new Error("la transazione è stata annullata o sostituita nel wallet");
   }
-  if (receipt.status !== "success") throw new Error(`la transazione ${receipt.transactionHash} è fallita sulla catena`);
+  if (receipt.status !== "success") throw new RevertedOnChainError(receipt);
   return receipt;
 }
 

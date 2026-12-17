@@ -109,9 +109,9 @@ export function formatDuration(seconds: bigint): string {
 
 /**
  * How long is left until a moment of the chain, for a countdown: in words, as a sentence says it after "tra" ("2
- * giorni, 4 ore e 13 minuti"), and as a figure with its two largest units ("2 g 4 h"). The seconds are dropped, so that
- * a countdown never says that more time is left than there is, and under a minute it says so: the chain's time is its
- * latest block's, which the page reads every few seconds, so no page knows the second.
+ * giorni, 4 ore e 13 minuti"), and as a figure with its two largest units ("2 g 4 h"). The seconds are dropped, never
+ * rounded up, and under a minute it says so: the chain's time is its latest block's as the page last read it, some
+ * seconds old, so no page knows the second, and the rounding must not add to what the page is behind by.
  */
 export function formatRemaining(seconds: bigint): { words: string; figure: string } {
   const minutes = seconds / 60n;

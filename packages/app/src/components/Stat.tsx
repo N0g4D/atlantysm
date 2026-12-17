@@ -46,7 +46,9 @@ export function Figure({ text, hidden = false }: { text: string; hidden?: boolea
 /**
  * How long is left until `to`, a moment of the chain, counted by the chain's own time: `now` is its latest block's,
  * which the page reads every 20 seconds (`useChainTime`). Garden judges every deadline by it, not by the player's clock
- * (SEASON0.md §4). To the minute, rounded down. The figure is for the eye, and a screen reader gets the words.
+ * (SEASON0.md §4). So the count is as old as that read, up to a block and 20 seconds, and it is rounded down to the
+ * minute so that the rounding at least never adds to that. The figure is for the eye, and a screen reader gets the
+ * words.
  */
 export function Countdown({ to, now }: { to: bigint; now: bigint }) {
   const { words, figure } = formatRemaining(to - now);

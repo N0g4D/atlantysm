@@ -78,8 +78,8 @@ white and on its tint).
   what it waits for.
 - **Figures** (`.stats`, `.stat`, `<Stat />`): a small label, the value large in Manrope, a note under it. A unit
   beside a number is set small (`<Figure />`: "0,02 ETH", "2 g 4 h"), so that a countdown fits a figure's card. A page
-  arranges its figures in a grid of its own: the Monolith's two by two, the Classifica's three in a row, one under the
-  other on a phone.
+  arranges its figures in a grid of its own: the Monolith's two by two wherever each has room for a countdown on one
+  line, the Classifica's three in a row, and one under the other on a phone.
 - **A page's opening** (`.page-intro`): the place as a label, the page's title, and a lead that says what the page is
   for. The home view has the Monolith instead.
 - **A card's controls** (`.actions`): the main action first, then the others; what they have to say (waiting, an error,

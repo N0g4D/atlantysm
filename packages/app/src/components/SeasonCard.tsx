@@ -1,4 +1,3 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { parseEventLogs, type Address } from "viem";
 import { useConfig } from "wagmi";
@@ -8,14 +7,14 @@ import { formatCount, formatRemaining, revertName } from "../format";
 import { gardenAbi } from "../garden/abi";
 import { writeProblem } from "../garden/errors";
 import {
-  gardenKeys,
+  readSeasonClosed,
   useSeasonUpdates,
   type CrystalState,
   type GardenParams,
   type SeasonRanking,
 } from "../garden/reads";
 import { countsUntil, type SeasonPhase } from "../garden/seasons";
-import { sendToGarden, type WriteStep } from "../garden/write";
+import { RevertedOnChainError, sendToGarden, type WriteStep } from "../garden/write";
 import { Link, PATHS } from "../router";
 import { Podium } from "./Podium";
 import { Moment } from "./Stat";
@@ -38,7 +37,8 @@ type CloseState = { step: "idle" } | { step: WriteStep } | { step: "failed"; err
  * - In progress: the ranking so far, which every result published in time changes.
  * - Ended, with its results still counting: until when, by the chain's time. Nobody can close it before.
  * - Ended, with a final ranking: the way to close it. Anyone may, and whoever does, the same crystals take the same
- *   shares; the call computes them on the encrypted centre, and the page learns only that it happened.
+ *   shares; the call computes them on the encrypted centre, and the page learns only that it happened. It cannot tell
+ *   which of the ranked crystals still exist, so its words promise a share only to those that do.
  * - Closed: its top three, as Garden keeps them.
  */
 export function SeasonCard({
@@ -70,7 +70,6 @@ export function SeasonCard({
   onClosed: (season: bigint, paid: readonly bigint[] | undefined) => void;
 }) {
   const config = useConfig();
-  const queryClient = useQueryClient();
   const seasons = useSeasonUpdates();
   const [close, setClose] = useState<CloseState>({ step: "idle" });
   // One close at a time. The disabled button stops a second click once React has drawn it, which can come after a
@@ -105,10 +104,17 @@ export function SeasonCard({
       onClosed(season, paid);
     } catch (error) {
       const failure = error instanceof Error ? error : new Error(String(error));
-      // Closed by someone else since the rankings were read: they say so at their next read, and the page now.
-      if (revertName(failure) === "AlreadyClosed") {
-        void queryClient.invalidateQueries({ queryKey: gardenKeys.seasons });
+      // Closed by someone else since the rankings were read. Garden says so in one of two ways: it refuses the
+      // simulation (`AlreadyClosed`); or, when the other close is mined between the simulation and this transaction,
+      // it refuses this one on chain, and the season reads closed at that block. Either way it is closed for good: the
+      // page writes that down as it would a receipt, and says that someone else closed it.
+      const closedElsewhere =
+        revertName(failure) === "AlreadyClosed" ||
+        (failure instanceof RevertedOnChainError &&
+          (await readSeasonClosed(config, season, failure.receipt.blockNumber)));
+      if (closedElsewhere) {
         setClose({ step: "idle" });
+        await seasons.closedElsewhere(season);
         onClosed(season, undefined);
         return;
       }
@@ -133,7 +139,7 @@ export function SeasonCard({
         mine={mine}
         none={
           state === "running" || state === "counting"
-            ? "Nessun risultato conta ancora per questa stagione."
+            ? "Finora nessun risultato conta per questa stagione."
             : "Nessun risultato ha contato per questa stagione."
         }
       />
@@ -141,9 +147,9 @@ export function SeasonCard({
       {state === "counting" && (
         <div className="season-card__close">
           <p>
-            I risultati dei suoi duelli contano ancora se pubblicati entro{" "}
-            {formatRemaining(countsUntil(params, season) - now).words}, prima delle{" "}
-            <Moment at={countsUntil(params, season)} round="down" />: li pubblica chiunque, dall'
+            I risultati dei suoi duelli contano ancora se pubblicati prima delle{" "}
+            <Moment at={countsUntil(params, season)} round="down" /> (tra{" "}
+            {formatRemaining(countsUntil(params, season) - now).words}): li pubblica chiunque, dall'
             <Link to={PATHS.arena}>Arena</Link>. Da allora la classifica è definitiva, e la stagione si può chiudere.
           </p>
         </div>
@@ -153,7 +159,7 @@ export function SeasonCard({
         <div className="season-card__close">
           <p>
             {ranked
-              ? "La classifica è definitiva. Chiudere la stagione accredita il suo centro ai cristalli in classifica, in quote cifrate."
+              ? "La classifica è definitiva. Chiudere la stagione accredita a ogni cristallo in classifica che esiste ancora la quota del suo posto, cifrata; il resto del centro passa a quello della stagione in corso."
               : "Chiuderla non assegna quote: ciò che resta nel suo centro passa a quello della stagione in corso."}
           </p>
           {player ? (

@@ -48,8 +48,9 @@ export function Ranking() {
         </h1>
         <p className="lead">
           In ogni stagione i cristalli sono classificati per le vittorie nell'Arena; a parità sta davanti chi ha
-          raggiunto il punteggio per primo. Quando la stagione viene chiusa, il suo centro, dove torna il MANA speso nel
-          Santuario, va ai primi tre in quote cifrate. Il totale non viene mai pubblicato.
+          raggiunto il punteggio per primo. Quando la stagione viene chiusa, il suo centro, dove tornano il MANA speso
+          nel Santuario e quello dei cristalli frantumati, va ai primi tre in quote cifrate. Il totale non viene mai
+          pubblicato.
         </p>
       </section>
 
@@ -100,7 +101,7 @@ function RankingBody({ player, connected }: { player: Address | undefined; conne
   );
 
   // The rankings read so far. When a new season begins they stay on the page while the list is read again, and the new
-  // season, not among them yet, says that it is being read.
+  // season, not in it yet, says that it is being read.
   const rankings = current !== undefined ? seasons.data : undefined;
   const running = rankings?.find((ranking) => ranking.season === current);
   // The latest first: the season that has just ended is the one whose results may still count.
@@ -140,10 +141,10 @@ function RankingBody({ player, connected }: { player: Address | undefined; conne
               ? `La stagione n. ${formatCount(season)} era già stata chiusa.`
               : paid.length === 0
                 ? `Stagione n. ${formatCount(season)} chiusa: non aveva cristalli in classifica, e ciò che restava nel suo centro è passato a quello della stagione in corso.`
-                : `Stagione n. ${formatCount(season)} chiusa: il suo centro è andato, in quote cifrate, ai cristalli della sua classifica che esistono ancora. Chi ne possiede uno vede la quota nel suo MANA.`,
+                : `Stagione n. ${formatCount(season)} chiusa: ogni cristallo della sua classifica che esiste ancora ha preso la quota del suo posto, cifrata, e il resto del centro è passato a quello della stagione in corso. Chi ne possiede uno vede la quota nel MANA del suo cristallo.`,
           );
-          // The card has left the seasons to close with the button the player pressed: the focus goes to the title of
-          // the list it is in now.
+          // The card has left the seasons to close with the button the player pressed, whoever closed the season: the
+          // focus goes to the title of the list it is in now.
           pastHeading.current?.focus();
           pastHeading.current?.scrollIntoView({ block: "nearest" });
         }}
@@ -170,12 +171,12 @@ function RankingBody({ player, connected }: { player: Address | undefined; conne
           <p className="ranking-section__about muted">
             Un duello conta per la stagione in cui si è combattuto se il suo risultato è pubblicato{" "}
             {delay === undefined
-              ? "poco dopo la fine della stagione"
+              ? "entro un termine che segue di poco la fine della stagione"
               : delay === 0n
                 ? "prima che la stagione finisca"
                 : `meno di ${formatDuration(delay)} dopo la fine della stagione`}
-            ; più tardi conta solo nei record dei cristalli. A quel termine la classifica è definitiva, e da allora
-            chiunque può chiudere la stagione.
+            ; più tardi conta solo nei record dei cristalli. Da allora la classifica è definitiva, e chiunque può
+            chiudere la stagione.
           </p>
           <div className="ranking-now">
             {running ? card(running, "running") : !stalled && <p className="pending">Lettura della classifica…</p>}
@@ -196,12 +197,14 @@ function RankingBody({ player, connected }: { player: Address | undefined; conne
             <h2 id="da-chiudere">Stagioni da chiudere</h2>
             {ended && <p className="muted">{counted(ended.length, "stagione", "stagioni")}</p>}
           </header>
+          {/* The shares stand without articles: Italian would want "l'8%" or "lo 0%", and another deployment may have them. */}
           <p className="ranking-section__about muted">
-            Le stagioni finite che nessuno ha ancora chiuso, dalla più recente. Chiunque può chiuderne una, e chi la
-            chiude paga il gas: chiunque sia, gli stessi cristalli prendono le stesse quote del centro
-            {shares ? `, il ${shares[0]}%, il ${shares[1]}% e il ${shares[2]}%, arrotondate per difetto` : ""}. La quota
-            di un posto vuoto, o di un cristallo frantumato prima della chiusura, resta nel centro della stagione in
-            corso. Ogni vincitore vede la sua quota nel MANA del suo cristallo, in{" "}
+            Le stagioni finite che nessuno ha ancora chiuso, dalla più recente. Una stagione si può chiudere dal termine
+            per pubblicare i suoi risultati: da allora può farlo chiunque, e chi la chiude paga il gas. Chiunque sia,
+            gli stessi cristalli prendono le stesse quote del centro
+            {shares ? ` (${shares[0]}%, ${shares[1]}% e ${shares[2]}%, arrotondate per difetto)` : ""}. La quota di un
+            posto vuoto, o di un cristallo frantumato prima della chiusura, resta nel centro della stagione in corso.
+            Ogni vincitore vede la sua quota nel MANA del suo cristallo, nella pagina{" "}
             <Link to={PATHS.crystals}>I tuoi cristalli</Link>.
           </p>
           <SeasonList
@@ -252,11 +255,7 @@ function SeasonList({
   card: (ranking: SeasonRanking) => ReactNode;
 }) {
   if (seasons === undefined) {
-    return stalled ? null : (
-      <p className="pending" aria-live="polite">
-        Lettura delle stagioni…
-      </p>
-    );
+    return stalled ? null : <p className="pending">Lettura delle stagioni…</p>;
   }
   if (seasons.length === 0) return <p className="card empty-card">{empty}</p>;
   return (
@@ -317,7 +316,7 @@ function MyScores({
         <p className="pending">Lettura dei tuoi cristalli…</p>
       ) : owned.data.length === 0 ? (
         <p>
-          Non hai ancora cristalli: forgiane uno in <Link to={PATHS.crystals}>I tuoi cristalli</Link>.
+          Non hai ancora cristalli: forgiane uno nella pagina <Link to={PATHS.crystals}>I tuoi cristalli</Link>.
         </p>
       ) : scores.isLoadingError ? (
         <Failed what="Lettura dei punteggi non riuscita" error={scores.error} retry={() => void scores.refetch()} />
@@ -328,8 +327,8 @@ function MyScores({
       ) : (
         <>
           <p className="my-scores__about muted">
-            Le vittorie e le sconfitte che contano per la stagione: quelle dei duelli il cui risultato è già stato
-            pubblicato, dall'<Link to={PATHS.arena}>Arena</Link>.
+            Le vittorie e le sconfitte che contano per la stagione in corso: quelle dei suoi duelli il cui risultato è
+            già stato pubblicato. I risultati si pubblicano dall'<Link to={PATHS.arena}>Arena</Link>.
           </p>
           {scores.isError && (
             <Failed

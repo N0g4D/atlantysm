@@ -1,4 +1,5 @@
 import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import type { Address, Hex } from "viem";
 import { getContractEvents } from "viem/actions";
 import { useConfig, type Config } from "wagmi";
@@ -31,9 +32,8 @@ export const gardenKeys = {
    * and one invalidation reads them all again.
    */
   seasons: [...scope, "seasons"] as const,
-  /** The rankings read so far, whichever season was in progress when they were read. */
+  /** Every season's ranking: one list, whichever season is in progress (`useSeasons`). */
   rankings: [...scope, "seasons", "rankings"] as const,
-  rankingsUpTo: (current: bigint) => [...scope, "seasons", "rankings", current.toString()] as const,
   scores: (season: bigint, tokenIds: readonly bigint[]) =>
     [...scope, "seasons", "scores", season.toString(), tokenIds.join(",")] as const,
 };
@@ -118,9 +118,13 @@ export function useGardenParams() {
 /**
  * The chain's time: the timestamp of the latest block, read every 20 seconds. Garden judges every deadline by its
  * blocks' time, not by the player's clock, which may be off, and which a local node moved through time does not follow.
+ *
+ * It never steps back. The endpoint's nodes may be a block or two apart (below), and an answer from one behind the
+ * last would turn a season back, or take a close away, until the next read: the latest time seen stands.
  */
 export function useChainTime() {
   const config = useConfig();
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: gardenKeys.time,
     enabled: gardenAddress !== undefined,
@@ -128,7 +132,8 @@ export function useChainTime() {
     retry,
     queryFn: async (): Promise<bigint> => {
       const block = await getBlock(config, { chainId: appChain.id });
-      return block.timestamp;
+      const seen = queryClient.getQueryData<bigint>(gardenKeys.time);
+      return seen !== undefined && seen > block.timestamp ? seen : block.timestamp;
     },
   });
 }
@@ -722,41 +727,83 @@ export interface SeasonRanking {
 }
 
 /**
+ * The seasons known to be closed. A season is closed once and for all (`AlreadyClosed`), so whatever said it stands: a
+ * read, a close's receipt, or Garden's refusal of a second close. A later read by a node behind the close would show
+ * the season open again, and offer a close Garden refuses; it is not believed. Public, like every ranking.
+ */
+const closedSeasons = new Set<string>();
+const seasonKey = (season: bigint) => `${scope.join("/")}/${season}`;
+
+/**
  * The ranking of every season from the first to `current`, the one in progress by the chain's time, read again every
  * 20 seconds: anyone may publish a result or close a season meanwhile. Season 0 has no indexer (SEASON0.md §4), and
  * Garden keeps no list of the seasons still to close, so they are found by asking for each: one multicall where the
  * chain has Multicall3.
  *
- * When a new season begins, the rankings read so far stay on the page while the new list is read (`keepPreviousData`);
- * the new season is not among them until then.
+ * It is one list under one key, whichever season is in progress, so that the rankings read so far stay on the page
+ * when a season turns and when a read fails, and so that what a receipt writes into it is what the page shows. When a
+ * new season begins the list is read again at once; the new season is not in it until then.
  */
 export function useSeasons(current: bigint | undefined) {
   const config = useConfig();
-  return useQuery({
-    queryKey: gardenKeys.rankingsUpTo(current ?? 0n),
+  const queryClient = useQueryClient();
+  // The season in progress when the read is made, not when the page was drawn.
+  const upTo = useRef(current);
+  upTo.current = current;
+  const rankings = useQuery({
+    queryKey: gardenKeys.rankings,
     enabled: gardenAddress !== undefined && current !== undefined,
     refetchInterval: 20_000,
-    placeholderData: keepPreviousData,
     retry,
     queryFn: async (): Promise<SeasonRanking[]> => {
+      const last = upTo.current;
+      if (last === undefined) throw new Error("la stagione in corso non è ancora nota");
       const blockNumber = await readBlock(config, gardenKeys.seasons);
       const garden = { address: gardenAddress!, abi: gardenAbi, chainId: appChain.id } as const;
-      const seasons = Array.from({ length: Number(current!) }, (_, index) => BigInt(index + 1));
-      const rankings = await readContracts(config, {
+      const seasons = Array.from({ length: Number(last) }, (_, index) => BigInt(index + 1));
+      const read = await readContracts(config, {
         allowFailure: false,
         blockNumber,
         contracts: seasons.map((season) => ({ ...garden, functionName: "rankingOf", args: [season] }) as const),
       });
       return seasons.map((season, index) => {
-        const [crystals, wins, closed] = rankings[index]!;
+        const [crystals, wins, closed] = read[index]!;
+        if (closed) closedSeasons.add(seasonKey(season));
         return {
           season,
           top: crystals.flatMap((crystal, place) => (crystal === 0n ? [] : [{ crystal, wins: wins[place] ?? 0 }])),
-          closed,
+          closed: closedSeasons.has(seasonKey(season)),
         };
       });
     },
   });
+  const listed = rankings.data ? BigInt(rankings.data.length) : undefined;
+  useEffect(() => {
+    if (current !== undefined && listed !== undefined && listed < current) {
+      void queryClient.invalidateQueries({ queryKey: gardenKeys.rankings, exact: true });
+    }
+  }, [current, listed, queryClient]);
+  return rankings;
+}
+
+/**
+ * Whether a season reads closed at `block`: asked when a close was mined there and refused, to tell a season that
+ * someone else closed first from any other refusal. False when the read fails: the page then says only what it knows.
+ */
+export async function readSeasonClosed(config: Config, season: bigint, block: bigint): Promise<boolean> {
+  try {
+    const [, , closed] = await readContract(config, {
+      address: gardenAddress!,
+      abi: gardenAbi,
+      chainId: appChain.id,
+      functionName: "rankingOf",
+      args: [season],
+      blockNumber: block,
+    });
+    return closed;
+  } catch {
+    return false;
+  }
 }
 
 /** A crystal's wins and losses counted in a season (`scoreOf`): public, like its record. */
@@ -797,28 +844,39 @@ export function useSeasonScores(season: bigint | undefined, tokenIds: readonly b
 }
 
 /**
- * Writes what a close's receipt says into the page at once, as `useArenaUpdates` does for the Arena: the season is
- * closed for good, whatever the endpoint answers next. Then the seasons are read again from the receipt's block on, and
- * so is each crystal the close paid, whose MANA has a new handle (SEASON0.md §2.2, Close a season).
+ * Writes into the page at once that a season is closed, as `useArenaUpdates` does for the Arena: it is closed for good,
+ * whatever the endpoint answers next. Then the seasons are read again.
  */
 export function useSeasonUpdates() {
   const queryClient = useQueryClient();
+  const settle = async (season: bigint): Promise<void> => {
+    closedSeasons.add(seasonKey(season));
+    // A read under way would land after the change below, with the season still open.
+    await queryClient.cancelQueries({ queryKey: gardenKeys.rankings, exact: true });
+    queryClient.setQueryData<SeasonRanking[]>(
+      gardenKeys.rankings,
+      (rankings) =>
+        rankings && rankings.map((ranking) => (ranking.season === season ? { ...ranking, closed: true } : ranking)),
+    );
+    void queryClient.invalidateQueries({ queryKey: gardenKeys.seasons });
+  };
   return {
-    /** `paid` are the crystals of the season's top three: those that still exist took their share. */
+    /**
+     * A close's receipt: the seasons are read from its block on, and so is each crystal of the season's top three
+     * (`paid`), whose MANA has a new handle if the crystal still exists (SEASON0.md §2.2, Close a season).
+     */
     closed: async (block: bigint, season: bigint, paid: readonly bigint[]): Promise<void> => {
       readFromBlock(gardenKeys.seasons, block);
       for (const tokenId of paid) readFromBlock(gardenKeys.crystal(tokenId), block);
-      // A read under way would land after the change below, with the season still open.
-      await queryClient.cancelQueries({ queryKey: gardenKeys.rankings });
-      queryClient.setQueriesData<SeasonRanking[]>(
-        { queryKey: gardenKeys.rankings },
-        (rankings) =>
-          rankings && rankings.map((ranking) => (ranking.season === season ? { ...ranking, closed: true } : ranking)),
-      );
-      void queryClient.invalidateQueries({ queryKey: gardenKeys.seasons });
+      await settle(season);
       for (const tokenId of paid) {
         void queryClient.invalidateQueries({ queryKey: gardenKeys.crystal(tokenId), exact: true });
       }
     },
+    /**
+     * Garden refused a close because someone else had closed the season. Its refusal is as good as a receipt, though it
+     * names no block to read from: the season is remembered as closed, so a node behind that close is not believed.
+     */
+    closedElsewhere: (season: bigint): Promise<void> => settle(season),
   };
 }

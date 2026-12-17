@@ -167,7 +167,7 @@ pnpm install
 pnpm --filter garden build
 pnpm --filter garden test   # 161 Foundry tests, then the round on a local node, played three ways
 pnpm --filter app test      # types, the committed ABI, the pages vercel.json serves, and the season arithmetic
-pnpm --filter app e2e       # 118 checks of the app in headless Chrome: two players duel and close a season on a local node
+pnpm --filter app e2e       # 129 checks of the app in headless Chrome: two players duel and close a season on a local node
 ```
 
 CI runs them all on every pull request and every push to `main`. The Foundry suites follow the rules section by

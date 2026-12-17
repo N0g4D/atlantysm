@@ -22,7 +22,7 @@ const REFUSALS: Record<string, string> = {
   UnknownDuel: "Questo duello non esiste.",
   AlreadyPublished: "Il risultato di questo duello è già stato pubblicato.",
   UnknownSeason: "Questa stagione non esiste.",
-  TooEarlyToClose: "È presto per chiudere la stagione: i risultati dei suoi duelli contano ancora.",
+  TooEarlyToClose: "È presto per chiudere la stagione, perché i risultati dei suoi duelli contano ancora.",
   AlreadyClosed: "La stagione è già stata chiusa.",
 };
 

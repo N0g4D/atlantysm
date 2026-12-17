@@ -26,10 +26,13 @@
  *   to count for its season, each with the deadline RULES.md §8 sets, read from Garden;
  * - in the Classifica, the season in progress with its countdowns by the chain's time, its top three after a published
  *   duel and the player's own score; a season that has ended, which nobody can close before its results stop counting;
- *   its close by an account that owns nothing, which pays the winner its share of the centre; and the closed season
- *   among the past ones, read again from the chain;
- * - the home's figures (live crystals, charges held, the season and its countdown), its sentence on secrecy, the
- *   links, and where the focus goes.
+ *   its close by an account that owns nothing, which pays the winner its share of the centre; the closed season among
+ *   the past ones, read again from the chain; the page turning with the chain while it stays open, at the very
+ *   seconds where Garden turns; and a season that someone else closes first, before the click or in the same block;
+ * - what a receipt changed is read from its block on, with the test playing a node behind it; a read that fails is
+ *   made again, and only a crystal Garden says does not exist takes its lobby off the list;
+ * - the home's figures (live crystals, charges held, the season and its countdown), for a visitor too, its sentence
+ *   on secrecy, the links, and where the focus goes.
  *
  * The stack encrypts nothing, so this says that the app and Garden agree, not that Zama's relayer answers: that is for
  * Sepolia (SEASON0.md §5, "Mocks are not production").
@@ -42,6 +45,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   createPublicClient,
+  encodeErrorResult,
   encodeFunctionData,
   getAbiItem,
   http,
@@ -315,6 +319,8 @@ const HELPERS = `window.__t = {
   stat: (label) => [...document.querySelectorAll(".stat")].find((s) => s.querySelector("dt")?.textContent.trim() === label),
   statText: (label) => window.__t.stat(label)?.innerText ?? null,
   statTime: (label) => window.__t.stat(label)?.querySelector("time")?.dateTime ?? null,
+  // What a countdown says to a screen reader, whole: "tra 23 ore e 57 minuti".
+  statWords: (label) => window.__t.stat(label)?.querySelector(".visually-hidden")?.textContent ?? null,
   // Types into a field as a player would, so that React sees the change.
   fill(selector, value) {
     const field = document.querySelector(selector);
@@ -328,25 +334,33 @@ const HELPERS = `window.__t = {
   signatures: () => window.__mockWallet.log.filter((e) => e.method === "eth_signTypedData_v4").length,
   sends: () => window.__mockWallet.log.filter((e) => e.method === "eth_sendTransaction"),
 };
-// Every eth_call the page sends, with the function it calls and the block it asks for: after a receipt, a read of what
-// the receipt changed must name a block from the receipt's on, where any other read asks for the latest.
+// The page's endpoint is one node here, and on Sepolia several, a block or two apart. The test stands between the page
+// and the node to play the ones behind: it records every eth_call the page sends, and can answer some requests itself.
+// - __calls: each eth_call, with its calldata, the function it calls and the block it asks for. After a receipt, a read
+//   of what the receipt changed must name a block from the receipt's on, where any other read asks for the latest.
+// - __fail = { data, times, error? }: the next \`times\` eth_calls with this calldata fail: as by a node that does not
+//   have the block yet, or with the JSON-RPC \`error\` given, such as a revert of Garden's.
+// - __behind = { head, until, answered }: until that moment eth_blockNumber answers \`head\`, as a node behind does.
 window.__calls = [];
-// { data, times }: the next \`times\` eth_calls with this calldata are answered as by a node that does not have the
-// block yet, which is how a load-balanced endpoint answers a read pinned to a block one of its nodes has not reached.
 window.__fail = null;
+window.__behind = null;
 (() => {
   const send = window.fetch;
+  const answer = (id, body) =>
+    Promise.resolve(new Response(JSON.stringify({ jsonrpc: "2.0", id, ...body }), { headers: { "content-type": "application/json" } }));
   window.fetch = function (input, init) {
     try {
-      const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
-      for (const request of Array.isArray(body) ? body : [body]) {
-        if (request?.method !== "eth_call") continue;
+      const request = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+      if (request?.method === "eth_blockNumber" && window.__behind && Date.now() < window.__behind.until) {
+        window.__behind.answered += 1;
+        return answer(request.id, { result: window.__behind.head });
+      }
+      if (request?.method === "eth_call") {
         const data = String(request.params?.[0]?.data);
-        window.__calls.push({ selector: data.slice(0, 10), block: request.params?.[1] });
-        if (window.__fail?.times > 0 && window.__fail.data === data && !Array.isArray(body)) {
+        window.__calls.push({ data, selector: data.slice(0, 10), block: request.params?.[1] });
+        if (window.__fail?.times > 0 && window.__fail.data === data) {
           window.__fail.times -= 1;
-          const answer = { jsonrpc: "2.0", id: request.id, error: { code: -32000, message: "header not found" } };
-          return Promise.resolve(new Response(JSON.stringify(answer), { headers: { "content-type": "application/json" } }));
+          return answer(request.id, { error: window.__fail.error ?? { code: -32000, message: "header not found" } });
         }
       }
     } catch {}
@@ -422,6 +436,23 @@ async function play(page: Page, app: string, rpcUrl: string, garden: Address): P
     links,
   );
 
+  // The Monolith's figures are public: a visitor without a wallet reads them, on a Garden nobody has forged in yet.
+  await page.until(
+    "the home's figures",
+    "!!window.__t.stat('Cristalli vivi') && document.querySelectorAll('.stat .pending').length === 0",
+  );
+  const figures = await page.eval<string[]>(
+    `["Cristalli vivi", "Cariche custodite", "Stagione in corso"].map((label) => window.__t.statText(label) ?? "")`,
+  );
+  check(
+    /^cristalli vivi\s+0\s/i.test(figures[0] ?? "") &&
+      (figures[0] ?? "").includes("nessuno forgiato finora") &&
+      /^cariche custodite\s+0 ETH\s/i.test(figures[1] ?? "") &&
+      /^stagione in corso\s+1\s/i.test(figures[2] ?? ""),
+    "home, without a wallet: no crystal forged yet, no charge held, the first season",
+    figures,
+  );
+
   // 2. The page, through the place's link: its title takes the focus.
   await page.eval(`document.querySelector(".place h3 a").click()`);
   await page.until("the crystals page", "location.pathname === '/cristalli'");
@@ -456,6 +487,24 @@ async function play(page: Page, app: string, rpcUrl: string, garden: Address): P
   );
   check(await page.eval("!!window.__t.card(1).querySelector('.crystal--sealed')"), "and drawn as the dodecahedron");
   check((await signatures()) === 0, "nothing asks for a signature before Decifra");
+
+  // The Monolith counts the new crystal and holds its charge: the home is reached inside the app, with no reload, so
+  // its figures are the ones the forge's receipt had read again.
+  await page.eval("document.querySelector('.wordmark').click()");
+  await page.until(
+    "the home after the forge",
+    "location.pathname === '/' && /^cristalli vivi\\s+1\\s/i.test(window.__t.statText('Cristalli vivi') ?? '')",
+  );
+  const afterForge = await page.eval<string[]>(
+    `["Cristalli vivi", "Cariche custodite"].map((label) => window.__t.statText(label) ?? "")`,
+  );
+  check(
+    (afterForge[0] ?? "").includes("su 1 forgiato") && /^cariche custodite\s+0,01 ETH\s/i.test(afterForge[1] ?? ""),
+    "home, after a forge: one live crystal of one forged, and its charge",
+    afterForge,
+  );
+  await page.eval("window.__t.click('I tuoi cristalli', document.querySelector('.site-nav'))");
+  await page.until("the crystals page again", "location.pathname === '/cristalli' && !!window.__t.card(1)");
 
   // 4. Decrypt on a click: one signature, the focus on the card, the values said.
   await page.eval("window.__t.clickIn(1, 'Decifra')");
@@ -696,18 +745,20 @@ async function duelsAndSeasons(
   const stat = async (label: string) =>
     (await page.eval<string | null>(`window.__t.statText(${JSON.stringify(label)})`)) ?? "";
   const statTime = (label: string) => page.eval<string | null>(`window.__t.statTime(${JSON.stringify(label)})`);
+  const statWords = (label: string) => page.eval<string | null>(`window.__t.statWords(${JSON.stringify(label)})`);
+  /** The chain's time: its latest block's. A local node's stands still until the next block. */
+  const chainTime = async () => BigInt((await rpc("eth_getBlockByNumber", ["latest", false])).timestamp);
+  /** Makes the page read again now what it reads every 20 seconds, as when its tab comes back into view. */
+  const reread = () => page.eval(`window.dispatchEvent(new Event("visibilitychange")); 1`);
   /**
    * The season in progress, as the Classifica and the home state it: its number, its end, and on the Classifica the
    * deadline for its results, each at the moment Garden's parameters give and counted down by the chain's time. A local
-   * node's time is its latest block's and stands still until the next one, so the page and the test read the same.
+   * node's time stands still between blocks, so the page and the test read the same, and the words are compared whole.
    */
   const inProgress = async (current: bigint, where: "the Classifica" | "the home", what: string) => {
-    const now = BigInt((await rpc("eth_getBlockByNumber", ["latest", false])).timestamp);
+    const now = await chainTime();
     const ends = `tra ${formatRemaining(seasonEnd(current) - now).words}`;
-    await page.until(
-      `${what}: the countdown`,
-      `(window.__t.statText("Fine della stagione") ?? "").includes("${ends}")`,
-    );
+    await page.until(`${what}: the countdown`, `window.__t.statWords("Fine della stagione") === "${ends}"`);
     check(
       new RegExp(`^stagione in corso\\s+${current}\\s`, "i").test(await stat("Stagione in corso")) &&
         current === (await read<bigint>("currentSeason")),
@@ -719,7 +770,7 @@ async function duelsAndSeasons(
     );
     if (where === "the home") return;
     check(
-      (await stat("Termine per pubblicare")).includes(`tra ${formatRemaining(countsUntil(current) - now).words}`) &&
+      (await statWords("Termine per pubblicare")) === `tra ${formatRemaining(countsUntil(current) - now).words}` &&
         (await statTime("Termine per pubblicare")) === iso(countsUntil(current)),
       `${what}: the deadline for its results is SEASON_CLOSE_DELAY after its end (RULES.md §8)`,
     );
@@ -738,19 +789,32 @@ async function duelsAndSeasons(
   const winnerOf = async (duelId: bigint) => (await publicationOf(duelId))?.args.winner;
   /**
    * After a receipt, the page reads what the receipt changed from its block on (SEASON0.md §4): a node behind it would
-   * show the state from before. So every later call of `functionName` names a block, at or after `block`, where a read
-   * with nothing to wait for asks for the latest. The page is made to read again now, as when its tab comes back into
-   * view; one node cannot lag behind itself, so the request is all there is to check here.
+   * show the state from before. One node cannot lag behind itself, so the test plays the node behind: for a few seconds
+   * the endpoint's head is one block short of the receipt's. Meanwhile the page must keep what the receipt wrote
+   * (`kept`), and must not read `functionName` at that head or at the latest block: every call of it, then and after,
+   * names a block from the receipt's on. A receipt that set no floor, or one too low, would be read at the head given.
    */
-  const readsFrom = async (functionName: "duelOf" | "rankingOf", block: bigint, what: string) => {
+  const readsFrom = async (functionName: "duelOf" | "rankingOf", block: bigint, kept: string, what: string) => {
     const selector = toFunctionSelector(getAbiItem({ abi: gardenAbi, name: functionName }));
-    await page.eval("window.__calls.length = 0; window.dispatchEvent(new Event('visibilitychange')); 1");
-    await page.until(`${functionName} read again`, `window.__calls.some((call) => call.selector === "${selector}")`);
+    await page.eval(
+      `window.__calls.length = 0; window.__behind = { head: "0x${(block - 1n).toString(16)}", until: Date.now() + 2500, answered: 0 }; window.dispatchEvent(new Event("visibilitychange")); 1`,
+    );
+    await page.until(`${functionName}: the endpoint behind`, "window.__behind.answered > 0");
+    await sleep(1_000);
+    const held = await page.eval<boolean>(kept);
+    await page.until(
+      `${functionName} read again`,
+      `Date.now() > window.__behind.until && window.__calls.some((call) => call.selector === "${selector}")`,
+    );
     await sleep(500);
     const asked = await page.eval<string[]>(
       `window.__calls.filter((call) => call.selector === "${selector}").map((call) => String(call.block))`,
     );
-    check(asked.length > 0 && asked.every((at) => /^0x[0-9a-f]+$/.test(at) && BigInt(at) >= block), what, asked);
+    check(
+      held && asked.length > 0 && asked.every((at) => /^0x[0-9a-f]+$/.test(at) && BigInt(at) >= block),
+      what,
+      `${held ? "kept" : "lost"}; asked at ${asked.join()}`,
+    );
   };
 
   // 14. Two crystals, one each, with twelve hours of MANA: crystals n. 3 (A's) and n. 4 (B's).
@@ -828,17 +892,37 @@ async function duelsAndSeasons(
     "B sees A's crystal sealed",
   );
   // A read that fails is asked again, never taken for an answer. The crystal of A's lobby, read once as by a node that
-  // does not have the block yet, must not take the lobby off the list: only a crystal that no longer exists does.
+  // does not have the block yet, must not take the lobby off the list: the page asks for it a second time, a second
+  // later, with the lobby still there and nothing said.
   const lobbyCrystal = encodeFunctionData({ abi: gardenAbi, functionName: "crystalOf", args: [3n] });
+  const lobbyCrystalReads = `window.__calls.filter((call) => call.data === "${lobbyCrystal}").length`;
   await page.eval(
-    `window.__fail = { data: "${lobbyCrystal}", times: 1 }; window.dispatchEvent(new Event("visibilitychange")); 1`,
+    `window.__calls.length = 0; window.__fail = { data: "${lobbyCrystal}", times: 1 }; window.dispatchEvent(new Event("visibilitychange")); 1`,
   );
   await page.until("the read that fails", "window.__fail.times === 0");
-  await sleep(700);
+  const stayed = await page.eval<boolean>("!!window.__t.article('Sfida', 2)");
+  await page.until("the read made again", `${lobbyCrystalReads} >= 2`);
+  await sleep(500);
   check(
-    (await page.eval("!!window.__t.article('Sfida', 2)")) && !(await text()).includes("Nessuna sfida aperta"),
+    stayed &&
+      (await page.eval("!!window.__t.article('Sfida', 2)")) &&
+      !(await text()).includes("Nessuna sfida aperta") &&
+      !(await page.eval("!!document.getElementById('sfide').closest('section').querySelector('[role=alert]')")),
     "a lobby whose crystal could not be read stays on the list, and the read is made again",
   );
+  // Only a crystal that Garden says does not exist takes its lobby off the list: shattered since the lobby was read.
+  // Here the answer is the test's, once, so the lobby is back at the next read.
+  const gone = encodeErrorResult({ abi: gardenAbi, errorName: "ERC721NonexistentToken", args: [3n] });
+  await page.eval(
+    `window.__fail = { data: "${lobbyCrystal}", times: 1, error: { code: 3, message: "execution reverted", data: "${gone}" } }; window.dispatchEvent(new Event("visibilitychange")); 1`,
+  );
+  await page.until("the lobby left out", "window.__fail.times === 0 && !window.__t.article('Sfida', 2)");
+  check(
+    (await text()).includes("Nessuna sfida aperta in questo momento."),
+    "a lobby whose crystal Garden says does not exist is left out",
+  );
+  await reread();
+  await page.until("the lobby back", "!!window.__t.article('Sfida', 2)");
   await go("I tuoi cristalli", "/cristalli");
   const elementB = elementOf(await decrypt(4));
   await go("L'Arena", "/arena");
@@ -922,7 +1006,12 @@ async function duelsAndSeasons(
   );
   const score = await read<{ wins: number }>("scoreOf", [season, winner]);
   check(score.wins === 1, "published in time, it counts for its season");
-  await readsFrom("duelOf", publication.blockNumber, "after the publication, the duels are read from its block on");
+  await readsFrom(
+    "duelOf",
+    publication.blockNumber,
+    "/ha (vinto|perso) il duello/.test(window.__t.articleText('Duello', 1) ?? '')",
+    "after the publication, the duels wait for an endpoint behind it, and are read from its block on",
+  );
 
   // 20. B sees the stakes moved in its own balance: both covered 20, so the winner took both.
   await go("I tuoi cristalli", "/cristalli");
@@ -966,9 +1055,11 @@ async function duelsAndSeasons(
   const scoreB = await page.eval<string>("document.querySelector('.my-scores')?.innerText ?? ''");
   check(
     scoreB.includes("Cristallo n. 4") &&
-      scoreB.includes(bWon ? "1 vittoria, 0 sconfitte" : "0 vittorie, 1 sconfitta") &&
+      (bWon
+        ? scoreB.includes("1 vittoria, 0 sconfitte · primo in classifica")
+        : scoreB.includes("0 vittorie, 1 sconfitta") && !scoreB.includes("in classifica")) &&
       scoreB.includes(elementB!),
-    "B's crystal: its score in the season, with the element B decrypted",
+    "B's crystal: its score in the season and its place if it holds one, with the element B decrypted",
     scoreB,
   );
   now = await text();
@@ -976,6 +1067,14 @@ async function duelsAndSeasons(
     now.includes("Nessuna stagione aspetta di essere chiusa.") &&
       now.includes("Nessuna stagione è ancora stata chiusa."),
     "no season has ended yet",
+  );
+  const shares = await Promise.all(
+    (["FIRST_SHARE", "SECOND_SHARE", "THIRD_SHARE"] as const).map((name) => read<number>(name)),
+  );
+  check(
+    now.includes(`(${shares[0]}%, ${shares[1]}% e ${shares[2]}%, arrotondate per difetto)`) &&
+      now.includes("meno di 1 ora dopo la fine della stagione"),
+    "the prize shares and the close delay are read from Garden",
   );
   check((await signatures()) === signedForRanking, "the Classifica asks for no signature");
   if (process.env.E2E_SHOTS) await screenshots(page, process.env.E2E_SHOTS, "ranking-running");
@@ -1028,7 +1127,7 @@ async function duelsAndSeasons(
   );
   const scoreA = await page.eval<string>("document.querySelector('.my-scores')?.innerText ?? ''");
   check(
-    ((await article("Stagione", season + 1n)) ?? "").includes("Nessun risultato conta ancora") &&
+    ((await article("Stagione", season + 1n)) ?? "").includes("Finora nessun risultato conta per questa stagione.") &&
       scoreA.includes("Cristallo n. 3") &&
       scoreA.includes("0 vittorie, 0 sconfitte"),
     "the new season starts with no ranking, and A's crystal with no score in it",
@@ -1075,15 +1174,37 @@ async function duelsAndSeasons(
   await as(owner);
   await page.load(`${app}/cristalli`);
   const manaBefore = manaOf(await decrypt(Number(winner)));
+  const readBefore = await chainTime();
 
-  // 26. C, which owns no crystal, closes the duel's season with a double click: anyone can (RULES.md §8).
+  // 26. Without a wallet the Classifica shows every ranking and both countdowns, and offers nothing but to connect.
   await as(C);
+  await page.eval("window.__mockWallet.lock(); 1");
+  await page.until("the wallet gone", "window.__t.text().includes('Collega il wallet per forgiare')");
   await go("Classifica", "/classifica");
-  await inProgress(late + 1n, "the Classifica", "two seasons on");
+  await inProgress(late + 1n, "the Classifica", "two seasons on, without a wallet");
   await page.until(
-    "the seasons to close",
-    `!!window.__t.button("Chiudi la stagione", window.__t.article("Stagione", ${season})) && !!window.__t.button("Chiudi la stagione", window.__t.article("Stagione", ${late}))`,
+    "the seasons to close, for a visitor",
+    `window.__t.within("da-chiudere", "Stagione", ${season}) && window.__t.within("da-chiudere", "Stagione", ${late})`,
   );
+  const visitor = (await article("Stagione", season)) ?? "";
+  check(
+    visitor.includes(`Cristallo n. ${winner}`) &&
+      visitor.includes("1 vittoria") &&
+      visitor.includes("definitiva") &&
+      visitor.includes("Collega il wallet per chiuderla: chiunque può farlo.") &&
+      !visitor.includes("Chiudi la stagione") &&
+      (await page.eval<string>("document.querySelector('.my-scores')?.innerText ?? ''")).includes(
+        "Collega il wallet per vedere",
+      ),
+    "without a wallet: every ranking, the final one too, and no way to close a season but to connect",
+    visitor,
+  );
+
+  // 27. C, which owns no crystal, connects and closes the duel's season: anyone can (RULES.md §8). First a close that
+  // the wallet refuses, which changes nothing; then one with a double click.
+  const closeButton = (n: bigint) => `window.__t.button("Chiudi la stagione", window.__t.article("Stagione", ${n}))`;
+  await page.eval("window.__t.click('Collega il wallet', document.querySelector('.site-header'))");
+  await page.until("the seasons to close", `!!${closeButton(season)} && !!${closeButton(late)}`);
   const final = (await article("Stagione", season)) ?? "";
   check(
     (await within("da-chiudere", season)) &&
@@ -1100,6 +1221,16 @@ async function duelsAndSeasons(
     "the late duel's season has no ranking: its result came too late to count",
     unranked,
   );
+  await page.eval("window.__mockWallet.rejectNext('eth_sendTransaction'); 1");
+  await page.eval(`window.__t.clickAt("Stagione", ${season}, "Chiudi la stagione")`);
+  await page.until(
+    "the refused close",
+    `(window.__t.articleText("Stagione", ${season}) ?? "").includes("Chiusura non riuscita: richiesta rifiutata nel wallet.")`,
+  );
+  check(
+    (await within("da-chiudere", season)) && (await page.eval<boolean>(`${closeButton(season)}?.disabled === false`)),
+    "a close refused in the wallet leaves the season to close, with its button ready",
+  );
   const signedBeforeClose = await signatures();
   await doubleClick("Stagione", season, "Chiudi la stagione");
   await page.until(
@@ -1108,7 +1239,7 @@ async function duelsAndSeasons(
     60_000,
   );
   await sleep(1_500);
-  await gasless(1, "a double click on Chiudi la stagione");
+  await gasless(2, "a refused close and a double click on Chiudi la stagione");
   check((await signatures()) === signedBeforeClose, "closing a season asks for no signature");
   check(
     await page.eval("document.activeElement?.id === 'passate'"),
@@ -1138,15 +1269,23 @@ async function duelsAndSeasons(
     "Garden closed the season, with the duel's winner first",
   );
   if (!closure) throw new Error("the chain shows no close of the season");
-  await readsFrom("rankingOf", closure.blockNumber, "after the close, the rankings are read from its block on");
+  await readsFrom(
+    "rankingOf",
+    closure.blockNumber,
+    `window.__t.within("passate", "Stagione", ${season})`,
+    "after the close, the rankings wait for an endpoint behind it, and are read from its block on",
+  );
   if (process.env.E2E_SHOTS) await screenshots(page, process.env.E2E_SHOTS, "ranking-closed");
 
-  // 27. The winner's owner finds its share in its MANA: half of the season's centre, which is everything crystals n. 1
-  // and n. 2 ever received. The first spent part of it on its rise and left the rest when it was shattered, as the
-  // second did, and neither ever covered a stake. Nobody can read the centre, so the test counts it from their lives.
+  // 28. The winner's owner finds its share in its MANA: half of the season's centre, the first place's, since the other
+  // two places are empty. The centre is everything crystals n. 1 and n. 2 ever received: the first spent part of it on
+  // its rise and left the rest when it was shattered, as the second did, both within the season, and neither ever
+  // covered a stake. Nobody can read the centre, so the test counts it from their lives, to the unit: a crystal's MANA
+  // on the page is what it has received by the block the page read it at.
   await as(owner);
   await go("I tuoi cristalli", "/cristalli");
   const manaAfter = manaOf(await decrypt(Number(winner)));
+  const readAfter = await chainTime();
   const [secondsPerMana, firstShare] = [await read<bigint>("SECONDS_PER_MANA"), await read<number>("FIRST_SHARE")];
   const momentOf = async (eventName: "Forged" | "Shattered", tokenId: bigint) => {
     const [log] = await client.getContractEvents({
@@ -1161,23 +1300,27 @@ async function duelsAndSeasons(
     return (await client.getBlock({ blockNumber: log.blockNumber })).timestamp;
   };
   let centre = 0n;
+  let withinSeason = true;
   for (const tokenId of [1n, 2n]) {
-    centre += ((await momentOf("Shattered", tokenId)) - (await momentOf("Forged", tokenId))) / secondsPerMana;
+    const shattered = await momentOf("Shattered", tokenId);
+    withinSeason &&= shattered < seasonEnd(season);
+    centre += (shattered - (await momentOf("Forged", tokenId))) / secondsPerMana;
   }
   const share = (centre * BigInt(firstShare)) / 100n;
-  // One MANA more may have accrued between the two reads.
+  const forgedAt = await momentOf("Forged", winner);
+  const accruedBetween = (readAfter - forgedAt) / secondsPerMana - (readBefore - forgedAt) / secondsPerMana;
   check(
-    share > 0n && (manaAfter - manaBefore === share || manaAfter - manaBefore === share + 1n),
-    `the close paid the winner its share of the centre: ${share} of ${centre} MANA`,
-    `${manaBefore} before, ${manaAfter} after`,
+    withinSeason && share > 0n && manaAfter - manaBefore === share + accruedBetween,
+    `the close paid the winner the first place's share of the centre: ${share} of ${centre} MANA`,
+    `${manaBefore} before, ${manaAfter} after, ${accruedBetween} accrued between the two reads`,
   );
 
-  // 28. A reload: the closed season is read from the chain, among the past ones. The season after it has no ranking, and
+  // 29. A reload: the closed season is read from the chain, among the past ones. The season after it has no ranking, and
   // its close pays nobody.
   await page.load(`${app}/classifica`);
   await page.until(
     "the past season, with the player's crystal in it",
-    `window.__t.within("passate", "Stagione", ${season}) && window.__t.articleText("Stagione", ${season}).includes("tuo") && !!window.__t.button("Chiudi la stagione", window.__t.article("Stagione", ${late}))`,
+    `window.__t.within("passate", "Stagione", ${season}) && window.__t.articleText("Stagione", ${season}).includes("tuo") && !!${closeButton(late)}`,
   );
   const past = (await article("Stagione", season)) ?? "";
   check(
@@ -1205,52 +1348,149 @@ async function duelsAndSeasons(
     pastOrder,
   );
 
-  // 29. A season that someone else closes while the page still offers it: the page says so, and sends nothing. The
-  // season in progress so far is left to end and to become closable; then C closes it from outside the page, and the
-  // click comes in the same breath, before the page can read the rankings again.
+  // 30. The chain turns while the page stays open, with no reload from here on: the page follows it second by second,
+  // drawing each line where Garden draws it (RULES.md §8). The season in progress is taken to its last second, to its
+  // end, to the last second its results count and to the first second it can be closed, each with a block of exactly
+  // that time, and the page is made to read again.
   const third = late + 1n;
-  await warp(Number(seasonLength + closeDelay) + 60);
-  await page.load(`${app}/classifica`);
-  await page.until(
-    "the next season to close",
-    `!!window.__t.button("Chiudi la stagione", window.__t.article("Stagione", ${third}))`,
+  const blockAt = async (moment: bigint) => {
+    await rpc("evm_setNextBlockTimestamp", [Number(moment)]);
+    await rpc("evm_mine");
+    await reread();
+  };
+  const figureOf = (n: bigint) =>
+    `/^stagione in corso\\s+${n}\\s/i.test(window.__t.statText("Stagione in corso") ?? "")`;
+  const closeOf = (n: bigint) => encodeFunctionData({ abi: gardenAbi, functionName: "closeSeason", args: [n] });
+  await blockAt(seasonEnd(third) - 1n);
+  await page.until("a season's last second", `window.__t.statWords("Fine della stagione") === "tra meno di un minuto"`);
+  check(
+    await page.eval<boolean>(`${figureOf(third)} && !window.__t.article("Stagione", ${third + 1n})`),
+    "in its last second a season is still the one in progress",
   );
-  const closeFromOutside = encodeFunctionData({ abi: gardenAbi, functionName: "closeSeason", args: [third] });
-  const outside = await page.eval<Hex>(`(async () => {
-    const button = window.__t.button("Chiudi la stagione", window.__t.article("Stagione", ${third}));
-    const response = await fetch(window.__mockWallet.state.rpcUrl, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "eth_sendTransaction",
-        params: [{ from: "${C}", to: "${garden}", data: "${closeFromOutside}", gas: "0x2dc6c0" }],
-      }),
-    });
-    const answer = await response.json();
-    if (answer.error) throw new Error(answer.error.message);
+  await blockAt(seasonEnd(third));
+  await page.until(
+    "the season turned",
+    `${figureOf(third + 1n)} && window.__t.within("da-chiudere", "Stagione", ${third}) && !!window.__t.article("Stagione", ${third + 1n})`,
+  );
+  const turned = (await article("Stagione", third)) ?? "";
+  check(
+    (await read<bigint>("currentSeason")) === third + 1n &&
+      turned.includes("contano ancora") &&
+      !turned.includes("Chiudi la stagione") &&
+      ((await article("Stagione", third + 1n)) ?? "").includes("Finora nessun risultato conta per questa stagione."),
+    "at its end the page turns to the next season, as Garden does, and the ended one waits with its results still counting",
+    turned,
+  );
+  // The last second its results count: a close mined in that very second is refused by Garden, and the page offers none.
+  await rpc("evm_setNextBlockTimestamp", [Number(countsUntil(third) - 1n)]);
+  const tooEarly = await rpc("eth_sendTransaction", [{ from: C, to: garden, data: closeOf(third), gas: "0x2dc6c0" }]);
+  const refusedClose = await waitFor("the receipt of a close sent too early", () =>
+    rpc("eth_getTransactionReceipt", [tooEarly]),
+  );
+  await reread();
+  await page.until(
+    "the last second a season's results count",
+    `(window.__t.articleText("Stagione", ${third}) ?? "").includes("(tra meno di un minuto)")`,
+  );
+  check(
+    refusedClose.status === "0x0" &&
+      (await chainTime()) === countsUntil(third) - 1n &&
+      !(await page.eval<boolean>(`!!${closeButton(third)}`)),
+    "in the last second a season's results count, Garden refuses a close and the page offers none",
+  );
+  await blockAt(countsUntil(third));
+  await page.until("the season closable", `!!${closeButton(third)}`);
+  check(
+    (await chainTime()) === countsUntil(third) &&
+      ((await article("Stagione", third)) ?? "").includes("Nessun risultato ha contato"),
+    "from the next second its ranking is final, and the page offers the close",
+  );
+
+  // Someone else closes that season while the page still offers it: C, from outside the page. The page's own reads are
+  // held back meanwhile, as by an endpoint behind, so that it cannot learn of the close before the click: Garden's
+  // refusal of the simulation is what tells it, and it says so without sending anything.
+  const sentSoFar = (await page.eval<unknown[]>("window.__t.sends()")).length;
+  await page.eval(`(async () => {
+    const button = ${closeButton(third)};
+    const ask = async (method, params) =>
+      (await fetch(window.__mockWallet.state.rpcUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      })).json();
+    window.__behind = { head: "0x0", until: Date.now() + 4000, answered: 0 };
+    const sent = await ask("eth_sendTransaction", [{ from: "${C}", to: "${garden}", data: "${closeOf(third)}", gas: "0x2dc6c0" }]);
+    if (sent.error) throw new Error(sent.error.message);
+    for (;;) {
+      const receipt = (await ask("eth_getTransactionReceipt", [sent.result])).result;
+      if (receipt?.status === "0x1") break;
+      if (receipt) throw new Error("the close from outside the page reverted");
+      await new Promise((done) => setTimeout(done, 20));
+    }
     button.focus();
     button.click();
-    return answer.result;
+    return 1;
   })()`);
   await page.until(
     "the season closed by someone else",
     `window.__t.text().includes("La stagione n. ${third} era già stata chiusa.") && window.__t.within("passate", "Stagione", ${third})`,
   );
-  const outsideReceipt = await rpc("eth_getTransactionReceipt", [outside]);
-  await sleep(1_500);
-  const sentByPage = await page.eval<unknown[]>("window.__t.sends()");
+  await sleep(1_000);
   check(
-    outsideReceipt?.status === "0x1" && sentByPage.length === 0,
-    "a season closed by someone else meanwhile: the page says so, and sends no transaction",
-    sentByPage.length,
+    (await page.eval<unknown[]>("window.__t.sends()")).length === sentSoFar,
+    "a season someone else closed meanwhile: the page says so, and sends no transaction",
   );
 
-  // 30. The home: the Monolith's figures, read from Garden. Two crystals live of the four forged, and their charges.
+  // 31. A close that someone else's beats into the same block. Both find the season open, the page's transaction is
+  // already in the pool when C's arrives at a higher price, and one block takes them in that order: Garden refuses the
+  // page's on chain. A mined transaction is not a done one, and here the page knows why: the season reads closed at
+  // that block, so it says that someone else closed it.
+  const fourth = third + 1n;
+  await page.eval("window.__behind = null; 1");
+  await blockAt(countsUntil(fourth));
+  await page.until("the next season to close", `!!${closeButton(fourth)}`);
+  await rpc("evm_setAutomine", [false]);
+  try {
+    await page.eval(`window.__t.clickAt("Stagione", ${fourth}, "Chiudi la stagione")`);
+    await page.until(
+      "the page's close in the pool",
+      `window.__t.sends().length === ${sentSoFar + 1} && window.__t.sends().at(-1).ok === true`,
+    );
+    await rpc("eth_sendTransaction", [
+      {
+        from: C,
+        to: garden,
+        data: closeOf(fourth),
+        gas: "0x2dc6c0",
+        maxFeePerGas: "0x174876e800",
+        maxPriorityFeePerGas: "0x174876e800",
+      },
+    ]);
+    await rpc("evm_mine");
+  } finally {
+    await rpc("evm_setAutomine", [true]);
+  }
+  await page.until(
+    "the close refused on chain",
+    `window.__t.text().includes("La stagione n. ${fourth} era già stata chiusa.") && window.__t.within("passate", "Stagione", ${fourth})`,
+    60_000,
+  );
+  const shared = await rpc("eth_getBlockByNumber", ["latest", true]);
+  const outcomes: string[] = [];
+  for (const transaction of shared.transactions as { hash: Hex; from: Address }[]) {
+    const receipt = await rpc("eth_getTransactionReceipt", [transaction.hash]);
+    outcomes.push(`${transaction.from.toLowerCase() === C.toLowerCase() ? "C" : "page"}:${receipt.status}`);
+  }
+  check(
+    outcomes.join() === "C:0x1,page:0x0",
+    "a close mined after someone else's in the same block is refused there, and the page says who closed the season",
+    outcomes,
+  );
+
+  // 32. The home: the Monolith's figures, read from Garden. Two crystals live of the four forged, and their charges.
   await page.eval("document.querySelector('.wordmark').click()");
   await page.until("the home", "location.pathname === '/' && !!window.__t.stat('Cristalli vivi')");
-  await inProgress(third + 1n, "the home", "at the end");
+  await inProgress(fourth + 1n, "the home", "at the end");
   const [live, forged, charge] = [
     await read<bigint>("totalSupply"),
     await read<bigint>("lastTokenId"),
